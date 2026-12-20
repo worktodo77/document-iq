@@ -196,6 +196,10 @@ and nothing says so. D-48 and D-58 measured and disclosed only the pages at 25% 
 chart. Corpus exposure is **not measured**. Under D-61's rule (any silent material loss blocks that
 route), this blocks shipping extracted PDF text until it is fixed or disclosed.
 
+| # | Decision | Ruling | Date |
+|---|---|---|---|
+| D-77 | Pictures under 25% of a text page (the D-65 step 1 finding above) | **Read them in the D-60 rebuild.** Region OCR reads every picture on a page that has a text layer, regardless of its size; D-60's whole-page fallback applies when any draw is left uncovered. `PHOTO_MIN_IMAGE_AREA_SHARE` stops deciding whether a picture is read (Tier 3's page labelling may keep it). Chosen over the recommended disclose-now-and-count-exposure, counting exposure before deciding, and accepting it as a known limitation. **Accepted with it:** the added OCR time is not measured, and every page that carries any picture beside its text now changes text, run identity and recognition fingerprint, so it needs a migration decision and behaviour tests under the scope-change process. D-68's "read by default" for intake then reads these too. | 2026-12-20 |
+
 **Status: ruled, recorded, nothing built.** Open with Alex: the Synology backup method (asked of Stacie),
 the closed matter for D-64, the D-76 cap value, D-75's dataset (2), and making both repositories private.
 
