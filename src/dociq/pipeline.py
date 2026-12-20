@@ -31,7 +31,7 @@ import time
 from collections import Counter
 from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import Callable, Mapping, Sequence
+from typing import Any, Callable, Mapping, Sequence
 
 from dociq.contracts import (
     canonical_tokens,
@@ -72,7 +72,16 @@ from dociq.emit.log import LogBundle, build_log, write_processing_log
 from dociq.emit import paths as emit_paths
 from dociq.emit.paths import OutputLayout
 from dociq.emit.summary import build_summary_data, write_run_summary
-from dociq.emit.digest import DIGEST_NAME, ledger_changes, render_digest, write_digest
+from dociq.emit.digest import (
+    DIGEST_NAME,
+    PictureSummary,
+    ledger_changes,
+    render_digest,
+    write_digest,
+)
+from dociq.images.collect import collect_images
+from dociq.images.describe import describe_all, gpu_available, moondream_factory
+from dociq.images.write import DESCRIPTIONS_NAME, write_descriptions
 from dociq.identify.bates import (
     BatesDecision,
     BatesPatternError,
@@ -274,6 +283,18 @@ class PipelineOptions:
     write_summary_pdf: bool = True
     write_package: bool = True
     write_digest: bool = True
+    describe_images: bool = False
+    """D-84: describe the pictures with the local vision model, writing
+    ``image_descriptions.csv`` (outside the claim, D-86). OFF by default so a
+    harness run never loads a 3.7 GB model; an operator-facing run turns it on."""
+    confirm_image_cpu: Callable[[int, float], bool] | None = None
+    """D-88: with no GPU, asked ``(pictures remaining, estimated seconds)``
+    after the first few are timed. ``None`` means nobody to ask, and the rest
+    are skipped and the skip recorded."""
+    image_describer: Callable[[str], Any] | None = None
+    image_has_gpu: Callable[[], bool] | None = None
+    """Seams for tests: the describer factory and the GPU probe. ``None`` is
+    the real Moondream2 loader and the real ``torch.cuda`` check."""
     """``intake_digest.md`` (A-27): outside the claim, so harness runs may skip it."""
     """The three artifacts that need a third-party writer (openpyxl, reportlab)
     or a file copy. Off for harness runs that only care about the claim's four
@@ -643,6 +664,7 @@ _EMITTED_PATTERNS = (
     "processing_log.json",
     "run_summary.pdf",
     DIGEST_NAME,
+    DESCRIPTIONS_NAME,
     mf.MANIFEST_NAME,
     f"{INCOMPLETE_DIR}/*",
     "upload_package/*",
@@ -1689,6 +1711,24 @@ def run(config: RunConfig, options: PipelineOptions | None = None) -> PipelineOu
     # disagrees with the `log_content_sha256` the manifest took over this very
     # log (B-7).
     staged_hashes = _hashes_of(written, stage_out)
+    # D-84/D-86: picture descriptions. Written into staging but NOT added to
+    # `written`: they are outside the byte-identical claim, so they must never
+    # reach `output_hashes`.
+    if opts.describe_images:
+        # `unsupported` too: a standalone photo is inventoried, not extracted
+        # (Tier 2), and it is the commonest picture in a matter folder.
+        collection = collect_images(effective.source_root, documents + unsupported)
+        described = describe_all(
+            effective.source_root, collection,
+            factory=opts.image_describer or moondream_factory,
+            has_gpu=opts.image_has_gpu or gpu_available,
+            confirm_cpu=opts.confirm_image_cpu,
+        )
+        write_descriptions(described, stage_out)
+        pictures = PictureSummary(len(collection.refs), collection.documents_with_pictures,
+                                  tuple(sorted(collection.skipped.items())), described.outcome)
+    else:
+        pictures = PictureSummary(0, 0, (), "Pictures were not described: switched off for this run.")
     bundle = build_log(
         effective,
         documents,
@@ -1704,6 +1744,7 @@ def run(config: RunConfig, options: PipelineOptions | None = None) -> PipelineOu
         stamp=stamp,
         output_hashes=staged_hashes,
         run_notes={
+            "image_descriptions": pictures.outcome,
             # The terminal status is recorded on EVERY run, not only on the
             # ones that end badly (Codex B-1). A consumer must be able to ask
             # "did this run complete?" of any log it is handed and get an
@@ -1793,6 +1834,7 @@ def run(config: RunConfig, options: PipelineOptions | None = None) -> PipelineOu
                 matter_name=opts.matter_name,
                 generated_at=stamp.saved_at,
                 changes=ledger_changes(previous, ledger),
+                pictures=pictures,
             ),
             stage_out,
         )

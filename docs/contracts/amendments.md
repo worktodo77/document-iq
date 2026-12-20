@@ -1783,3 +1783,34 @@ guessed move. Requested-against-received reads "not run" until D-81 is built.
 **Outside the claim, by declaration.** `verify/manifest.py` lists it in `EXCLUDED_REASONS`: it embeds
 the generation time and reads the destination's ledger, which the run identity does not include. No
 artifact inside the claim reads the digest. `CONTRACT_VERSION` does not move.
+
+## A-28 — a picture in the matter folder cannot be found by what it shows
+
+**Raised by:** Alex's rulings of 2026-12-20, D-84 to D-88 (a local vision model inside DocIQ;
+Moondream2 as a finding aid; outside the claim; installed into DocIQ's venv; with no GPU, ask the
+operator with an estimate).
+**Status:** RAISED on `build/images-1`. Flipped to APPLIED in the commit after the one that lands it.
+
+A new package, `dociq.images`, and a new output, **`image_descriptions.csv`**, one row per picture at
+each place it appears: Doc ID, path, page, picture number, picture SHA-256, size, the description
+(headed "AI-written finding aid; not evidence; cite the page"), status, note, model, weights SHA-256
+and device. Each unique picture is described once.
+
+* **Collected:** standalone picture files (inventoried as Tier 2, so they are read from the
+  unsupported list too), PDF pictures with their page, Word pictures (no page), PowerPoint pictures
+  with their slide. **Counted, not collected:** pictures under 128 px on the short side; a PDF picture
+  covering at least 85% of a page OCR read (a scan); a page outside the record; anything inside an
+  attachment or archive (a later slice).
+* **The model** is Moondream2 revision 2025-01-09, loaded by name and pinned revision from a local
+  Hugging Face cache with the hub forced offline before it is imported. Its own code requests a
+  tokenizer from revision 2024-08-26, so the shipped cache must hold that file too.
+* **No GPU (D-88):** three unique pictures are timed on the CPU, the operator is asked through
+  `confirm_image_cpu(remaining, seconds)`, and with nobody to ask the rest are skipped and the skip is
+  recorded. **Open:** the GUI does not supply `confirm_image_cpu` yet, and `describe_images` is off by
+  default, so no operator run describes pictures until the GUI slice turns both on.
+* **Outside the claim (D-86):** the CSV is not added to the hashed outputs and is declared EXCLUDED in
+  the manifest. A test runs one matter with descriptions on and off and asserts the same
+  `corpus_sha256`. The outcome line goes to the log's `run` section (outside the hash) and to a
+  "Pictures" section of the intake digest.
+
+`CONTRACT_VERSION` does not move: no contract type changes.

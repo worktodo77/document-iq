@@ -24,7 +24,7 @@ GUI = SRC / "dociq" / "gui"
 BRANDING = SRC / "dociq" / "branding"
 
 FORBIDDEN = ("ingest", "identify", "docid", "profiles", "sections", "emit",
-             "verify")
+             "verify", "images")
 """The freeze names five packages; ``sections`` is the sixth and it did not
 exist when the rule was written.
 

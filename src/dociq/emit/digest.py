@@ -38,6 +38,7 @@ __all__ = [
     "DIGEST_NAME",
     "SCHEDULE_EXTENSIONS",
     "LedgerChanges",
+    "PictureSummary",
     "ledger_changes",
     "render_digest",
     "write_digest",
@@ -64,6 +65,16 @@ class LedgerChanges:
     moved: tuple[tuple[str, str], ...] = ()
     missing: tuple[str, ...] = ()
     note: str = ""
+
+
+@dataclass(frozen=True, slots=True)
+class PictureSummary:
+    """What the picture stage found and did (D-84, A-28)."""
+
+    found: int
+    documents: int
+    skipped: tuple[tuple[str, int], ...]
+    outcome: str
 
 
 def ledger_changes(
@@ -137,6 +148,7 @@ def render_digest(
     matter_name: str,
     generated_at: str,
     changes: LedgerChanges,
+    pictures: PictureSummary | None = None,
 ) -> str:
     """The digest's Markdown text. ``documents`` is the whole inventory
     (extracted and unsupported); the order it arrives in does not matter."""
@@ -215,6 +227,17 @@ def render_digest(
     unsupported = sum(1 for d in docs if d.status is ProcessingStatus.UNSUPPORTED)
     lines += [f"{failed:,} failed to read; {unsupported:,} are in a format DocIQ "
               "inventories but does not read.", ""]
+
+    if pictures is not None:
+        lines += ["## Pictures", "",
+                  f"**{pictures.found:,} picture(s)** to describe in "
+                  f"{pictures.documents:,} document(s). {pictures.outcome}", ""]
+        if pictures.skipped:
+            lines += _table(pictures.skipped, ("Not described because", "Pictures"))
+            lines += [""]
+        lines += ["Descriptions are written by a model and are a finding aid, "
+                  "not evidence: they can be wrong, including dates and numbers. "
+                  "Cite the page itself.", ""]
 
     lines += ["## Since the last run", ""]
     if not changes.compared:

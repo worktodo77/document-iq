@@ -319,3 +319,11 @@ title = "a run cannot tell Stacie what arrived, what it lost, or what changed si
 raised_by = "Alex's rulings 2026-12-19/20 (decision 16, D-61, D-67, D-81)"
 wired_in = { "src/dociq/emit/digest.py" = ["DIGEST_NAME", "SCHEDULE_EXTENSIONS", "LedgerChanges", "ledger_changes", "render_digest", "write_digest"], "src/dociq/verify/manifest.py" = ["EXCLUDED_REASONS"], "src/dociq/pipeline.py" = ["PipelineOptions", "run"] }
 tests = ["tests/test_intake_digest.py"]
+
+# A-28 is "raised" for exactly one commit and flipped in the next.
+[amendment.A-28]
+status = "raised"
+title = "a picture in the matter folder cannot be found by what it shows"
+raised_by = "Alex's rulings 2026-12-20 (D-84, D-85, D-86, D-87, D-88)"
+wired_in = { "src/dociq/images/collect.py" = ["collect_images", "load", "ImageRef", "Collection"], "src/dociq/images/describe.py" = ["describe_all", "moondream_factory", "force_offline", "gpu_available", "VisionUnavailable"], "src/dociq/images/write.py" = ["write_descriptions", "DESCRIPTIONS_NAME", "COLUMNS"], "src/dociq/verify/manifest.py" = ["EXCLUDED_REASONS"], "src/dociq/emit/digest.py" = ["PictureSummary", "render_digest"], "src/dociq/pipeline.py" = ["PipelineOptions", "run"] }
+tests = ["tests/test_images.py"]

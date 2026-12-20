@@ -81,6 +81,10 @@ disk right now."""
 EXCLUDED_REASONS = {
     "run_summary.pdf": "embeds a generation timestamp",
     "document_index.xlsx": "the xlsx container embeds a creation timestamp",
+    "image_descriptions.csv": (
+        "model-written picture descriptions: the wording can differ by device "
+        "and library version (D-86)"
+    ),
     "intake_digest.md": (
         "embeds a generation timestamp and compares against the previous "
         "run's ID ledger, which the destination holds and the run identity does not"

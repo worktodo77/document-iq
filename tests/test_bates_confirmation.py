@@ -520,6 +520,16 @@ def test_no_pipeline_option_silently_decides_for_the_operator():
         "write_package": "a deliverable switch; the GUI leaves it on",
         "write_digest": "a deliverable switch (A-27); the GUI leaves it on, and "
                         "the digest is outside the claim, so it decides nothing",
+        "describe_images": "a deliverable switch (A-28), OFF by default so a "
+                           "harness never loads the model; the descriptions sit "
+                           "outside the claim, so the switch decides nothing "
+                           "about the record",
+        "confirm_image_cpu": "THE operator ruling of D-88, defaulted to None, the "
+                             "safe end: with nobody to ask, the CPU run stops "
+                             "after the timed sample and says so. A GUI run "
+                             "must supply it (A-28 open item)",
+        "image_describer": "a test seam; None is the real model loader",
+        "image_has_gpu": "a test seam; None is the real torch.cuda probe",
     }
     fields = set(PipelineOptions.__dataclass_fields__)
     assert fields == set(accounted), (
