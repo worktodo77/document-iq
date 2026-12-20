@@ -63,6 +63,7 @@ from dociq.emit.cleantext import write_clean_text, write_sources_json
 from dociq.emit.handoff import build_upload_package
 from dociq.emit.indexbook import (
     build_index_rows,
+    received_by_doc,
     write_index_csv,
     write_index_xlsx,
     write_reconciliation_csv,
@@ -1658,8 +1659,17 @@ def run(config: RunConfig, options: PipelineOptions | None = None) -> PipelineOu
     text_result = write_clean_text(documents, stage_out)
     written.extend(stage_out.root / rel for _, rel in text_result.sources)
     written.append(write_sources_json(text_result, stage_out))
+    # A-26: Stacie's receipt fields, from the index row each document matched.
+    # Inputs only (the index is a hashed run input), so the index stays inside
+    # the byte-identical claim.
+    received = received_by_doc(
+        documents + unsupported,
+        {a.doc_id: a.index_row_number for a in assignment.assignments
+         if a.index_row_number is not None},
+        index.rows if index is not None else (),
+    )
     rows = build_index_rows(documents + unsupported, bates_ranges=ranges,
-                            drops=drops)
+                            drops=drops, received=received)
     written.append(write_index_csv(rows, stage_out))
     if index is not None:
         written.append(write_reconciliation_csv(report, stage_out))

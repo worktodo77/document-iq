@@ -302,3 +302,12 @@ title = "a run cannot say it chose not to read the images on its text pages"
 raised_by = "Alex's rulings 2026-09-11 (D-51), 2026-09-14 (D-54) and 2026-09-23 (D-59); built on build/sprint-5-d51 and build/sprint-5-word, not on this branch"
 wired_in = {}
 tests = []
+
+# A-26 is "raised" for exactly one commit and flipped in the next, as A-22 to
+# A-24 were.
+[amendment.A-26]
+status = "raised"
+title = "the document index cannot say when a file was received, from whom, or what a run lost from it"
+raised_by = "Alex's rulings 2026-12-19/20 (D-61, D-67, D-72, D-82)"
+wired_in = { "src/dociq/emit/indexbook.py" = ["INDEX_COLUMNS", "Received", "received_by_doc", "intake_folder", "losses_detected", "build_index_rows"], "src/dociq/pipeline.py" = ["run"] }
+tests = ["tests/test_intake_index.py"]

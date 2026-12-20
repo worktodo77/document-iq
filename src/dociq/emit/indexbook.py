@@ -36,7 +36,11 @@ __all__ = [
     "INDEX_COLUMNS",
     "RECONCILIATION_COLUMNS",
     "IndexRow",
+    "Received",
     "build_index_rows",
+    "intake_folder",
+    "losses_detected",
+    "received_by_doc",
     "render_index_csv",
     "write_index_csv",
     "write_reconciliation_csv",
@@ -68,6 +72,21 @@ INDEX_COLUMNS = (
     "Recognition tier",
     "Sections dropped",
     "Omission approved by",
+    # --- intake release (D-61, A-26) ---------------------------------------
+    "Date received",
+    "Source received",
+    "Intake folder",
+    "Losses detected",
+    # Filled AFTER the run by a Claude skill outside DocIQ (D-72, D-82); DocIQ
+    # always writes them empty, and "AI-filled fields" carries the skill's
+    # provenance and status ("AI, unverified" until a person checks).
+    "Record number (filename)",
+    "Document date (filename)",
+    "Type token (filename)",
+    "Party",
+    "Author",
+    "Issue tags",
+    "AI-filled fields",
 )
 """§5's field list, in §5's order. "Relative path" is the one addition: without
 it the reconciliation tab's folder-side entries cannot be located on disk, and
@@ -82,7 +101,90 @@ artifact a reviewer actually opens: the document's own outline and a page-class
 rule are not equally strong evidence, and an index that renders them identically
 is what §3 calls the quiet lie in this feature. "Omission approved by" carries
 D-34 the same way — the name is a person who acted, and an empty cell means
-nothing was omitted rather than that nobody is answerable."""
+nothing was omitted rather than that nobody is answerable.
+
+**The intake columns (A-26).** "Date received" and "Source received" come from
+the row of LI's own index the document matched (an attachment or archive member
+takes its top-level parent's), so they are Stacie's values, never inferred.
+"Intake folder" is the first folder of the document's relative path, which is
+how the matter folder is filed (decision 3 of 2026-12-19). "Losses detected"
+names every degradation marker the run recorded on the document
+(:data:`dociq.ingest.extract.TRANSIENT_MARKERS` and ``FINAL_MARKERS``); it
+reports what DocIQ noticed, not that the rest was read faithfully, which is why
+it is not headed "Coverage". The seven columns after it are carried empty for
+the skill that fills them outside DocIQ (D-72, D-82). "New since last run" is
+deliberately NOT a column: it depends on the previous run's ledger in the
+destination folder, which is outside the run identity, and this file is inside
+the byte-identical claim. It is in the intake digest instead."""
+
+_EMPTY_AI_COLUMNS = 7
+"""The skill-filled columns at the end of :data:`INDEX_COLUMNS`."""
+
+
+@dataclass(frozen=True, slots=True)
+class Received:
+    """Stacie's receipt fields for one document, from LI's index row."""
+
+    date_received: str = ""
+    source_received: str = ""
+
+
+def received_by_doc(
+    documents: Sequence[DocumentRecord],
+    row_number_by_doc_id: Mapping[str, int],
+    index_rows: Sequence[object],
+) -> dict[str, Received]:
+    """Map each Doc ID to its receipt fields.
+
+    ``row_number_by_doc_id`` is the assignment's ``doc_id -> index_row_number``
+    for documents matched to LI's index; ``index_rows`` are the loaded
+    :class:`~dociq.docid.masterindex.MasterIndexRow` objects. A document with no
+    row of its own (an attachment, an archive member) takes the fields of the
+    nearest ancestor that has one; a document with none gets empty fields.
+    """
+    by_row = {getattr(r, "row_number"): r for r in index_rows}
+    parent = {d.doc_id: d.parent_doc_id for d in documents}
+    own: dict[str, Received] = {}
+    for doc_id, row_no in row_number_by_doc_id.items():
+        row = by_row.get(row_no)
+        if row is not None:
+            own[doc_id] = Received(
+                date_received=(getattr(row, "date_received", None) or "").strip(),
+                source_received=(getattr(row, "source_received", None) or "").strip(),
+            )
+    out: dict[str, Received] = {}
+    for doc in documents:
+        cur: str | None = doc.doc_id
+        seen: set[str] = set()
+        while cur is not None and cur not in own and cur not in seen:
+            seen.add(cur)
+            cur = parent.get(cur)
+        out[doc.doc_id] = own.get(cur, Received()) if cur is not None else Received()
+    return out
+
+
+def intake_folder(rel_path: str) -> str:
+    """The first folder of a relative path, or ``""`` for a file at the root."""
+    parts = [p for p in rel_path.replace("\\", "/").split("/") if p]
+    return parts[0] if len(parts) > 1 else ""
+
+
+def losses_detected(doc: DocumentRecord) -> str:
+    """Every degradation marker on the document, in vocabulary order.
+
+    A FAILED or UNSUPPORTED document is reported by status, since it carries no
+    text at all. ``"None detected"`` is the empty answer: it means no marker
+    fired, not that the document was read faithfully.
+    """
+    from dociq.ingest.extract import FINAL_MARKERS, TRANSIENT_MARKERS
+
+    if doc.status is ProcessingStatus.FAILED:
+        return "Not read: extraction failed"
+    if doc.status is ProcessingStatus.UNSUPPORTED:
+        return "Not read: unsupported format"
+    text = "\n".join(doc.notes)
+    found = [m for m in (*TRANSIENT_MARKERS, *FINAL_MARKERS) if m in text]
+    return "; ".join(dict.fromkeys(found)) if found else "None detected"
 
 RECONCILIATION_COLUMNS = (
     "Category",
@@ -131,6 +233,7 @@ def build_index_rows(
     *,
     bates_ranges: Mapping[tuple[str, str, int], BatesRange] | None = None,
     drops: Sequence[SectionDropEntry] = (),
+    received: Mapping[str, Received] | None = None,
 ) -> tuple[IndexRow, ...]:
     """Build the index rows in canonical document order.
 
@@ -164,6 +267,7 @@ def build_index_rows(
             {p.section_tier.value for p in doc.pages if p.section_tier is not None}
         )
         approvers = sorted(approvers_by_doc.get(doc.doc_id, ()))
+        rec = (received or {}).get(doc.doc_id, Received())
         rows.append(
             IndexRow(
                 (
@@ -184,6 +288,11 @@ def build_index_rows(
                     "; ".join(tiers),
                     str(len(dropped_sections)),
                     "; ".join(approvers),
+                    rec.date_received,
+                    rec.source_received,
+                    intake_folder(doc.rel_path),
+                    losses_detected(doc),
+                    *("",) * _EMPTY_AI_COLUMNS,
                 )
             )
         )

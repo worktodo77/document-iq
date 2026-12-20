@@ -1728,3 +1728,33 @@ the page's `M_IMAGE_UNREAD` marker. A region that is read and holds no text is
 counted in a document note rather than marked: a site photograph has no words,
 and a warning that fires on the normal case teaches an operator to stop reading
 warnings.
+
+## A-26 — the document index cannot say when a file was received, from whom, or what a run lost from it
+
+**Raised by:** Alex's rulings of 2026-12-19/20 — D-61 (the intake release is inventory and index
+first), D-67 (losses visible in the index), D-72 and D-82 (interpretive and filename fields filled
+outside DocIQ).
+**Status:** RAISED on `build/intake-1`. Flipped to APPLIED in the commit after the one that lands it.
+
+`INDEX_COLUMNS` gains eleven columns, **appended** after "Omission approved by" so every consumer
+that reads by position is unchanged:
+
+* **Date received**, **Source received** — from the row of LI's index the document matched; an
+  attachment or archive member takes its nearest indexed ancestor's. Stacie's values, never inferred.
+* **Intake folder** — the first folder of the relative path (decision 3 of 2026-12-19: the matter
+  folder is filed by intake date).
+* **Losses detected** — every degradation marker (`TRANSIENT_MARKERS`, `FINAL_MARKERS`) on the
+  document, or "Not read: …" for a FAILED or UNSUPPORTED one, or "None detected". It reports what
+  the run noticed and is deliberately not headed "Coverage": on this branch the Word reading-order
+  and Excel missing-value losses found under D-65 raise no marker.
+* **Record number (filename)**, **Document date (filename)**, **Type token (filename)**, **Party**,
+  **Author**, **Issue tags**, **AI-filled fields** — always written empty by DocIQ, for the Claude
+  skill that fills them after the run (D-72, D-82).
+
+**What it does not touch.** No contract type changes, so `CONTRACT_VERSION` does not move. Every
+new value is a function of run inputs (the folder, LI's index as a hashed input, the extracted
+notes), so `document_index.csv` stays inside the byte-identical claim; its bytes, and therefore
+`corpus_sha256`, change for every run, so a matter folder written before A-26 does not reproduce
+byte-for-byte. "New since last run" is **not** a column for exactly this reason: it depends on the
+previous run's ledger in the destination, which is outside the run identity. It belongs to the
+intake digest.
