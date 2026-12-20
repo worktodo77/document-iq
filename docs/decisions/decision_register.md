@@ -129,11 +129,15 @@ recommended option, the entry says so and states what the ruling accepts.
 
 **Corrections made while preparing these rulings, recorded where they were found:**
 
-- The handoff carried "master-index reconciliation: 9,259 of 9,259 rows matched" as a measured
-  figure. It is not one. `docs/verification/sprint1_integration_2026-07-31.md` criterion 5 is
-  **PARTIAL**: reconciliation was proven on the fixture corpus, the real 9,259-row Project 495
-  index was audited separately (clean 1..9,259 sequence), and the two were never run together.
-  Do not quote the 9,259-of-9,259 figure.
+- The handoff carried "master-index reconciliation: 9,259 of 9,259 rows matched" without its
+  qualifier. It is measured, but against a **modeled** folder, not a real delivery:
+  `docs/reviews/sprint-1_2026-07-31_claude_r2.md` ("Refreshed evidence") ran the real 9,259-row
+  Project 495 index through ID assignment against 9,705 folder documents modeled from it (308
+  Tier-2) and matched 9,259/9,259 with 0 collisions. `docs/verification/sprint1_integration_2026-07-31.md`
+  marks criterion 5 **PARTIAL**: end-to-end reconciliation was proven on the fixture corpus only.
+  Quote the figure only with "against modeled folder documents". *(Corrected 2026-12-20 the same
+  day: this bullet first said the index and the reconciliation were never run together, which was
+  wrong; the independent assessment cited the r2 record.)*
 - The handoff said the reduction self-test gap was open. It is closed: the Sprint-5 kickoff
   section records five selftest checks that drop pages end to end (25 in = 22 kept + 3 dropped),
   watched red. D-46's only open gap is that no person has driven the packaged build.
