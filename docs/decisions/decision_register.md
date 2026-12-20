@@ -120,6 +120,54 @@ Verified: **1,461 tests green**, `python -m dociq.selftest` exit 0 with 70
 checks and determinism over 8 sequential runs at one corpus hash, amendment
 registry OK at 23 entries.
 
+## Restart rulings, D-61 to D-76 (Alex, 2026-12-19 and 2026-12-20)
+
+Ruled one question at a time after DocIQ's pause (from 2026-09-23). Inputs: the 2026-12-19 planning
+handoff ("Alex's direction", not rulings until recorded here) and an independent assessment of the
+restart. Neither document amends anything; these entries do. Where Alex chose against the
+recommended option, the entry says so and states what the ruling accepts.
+
+**Corrections made while preparing these rulings, recorded where they were found:**
+
+- The handoff carried "master-index reconciliation: 9,259 of 9,259 rows matched" as a measured
+  figure. It is not one. `docs/verification/sprint1_integration_2026-07-31.md` criterion 5 is
+  **PARTIAL**: reconciliation was proven on the fixture corpus, the real 9,259-row Project 495
+  index was audited separately (clean 1..9,259 sequence), and the two were never run together.
+  Do not quote the 9,259-of-9,259 figure.
+- The handoff said the reduction self-test gap was open. It is closed: the Sprint-5 kickoff
+  section records five selftest checks that drop pages end to end (25 in = 22 kept + 3 dropped),
+  watched red. D-46's only open gap is that no person has driven the packaged build.
+- D-60's status line says fix round 4 builds it on `build/sprint-5-d51`. The only build is the
+  paused, ungated commit `7dde7cf` on `wip/d51-fix4-d60`. See D-66.
+- The status lines of D-55 to D-59 were not updated by their branches (no package branch carries a
+  register change); the branch commit subjects read Excel review-fix round 4 and Word round 5.
+  Which rounds finished, and whether any came back clean, is established under D-65.
+- **Both GitHub repositories (`document-iq`, `li-report-conformer`) were PUBLIC on 2026-12-19 and
+  2026-12-20.** 52 files on `main` and 55 on `build/sprint-5` name client corpora. Nothing is
+  pushed until both are private.
+
+| # | Decision | Ruling | Date |
+|---|---|---|---|
+| D-61 | Restart direction (replaces D-46 as the next deliverable) | **Hybrid, contain first.** Containment (repository visibility, a tested backup restore, the permission check of D-62) and a manual written report-QC procedure on the next report start now. The intake release is inventory and index first; extracted text ships only for formats that pass a one-day blind fidelity test (20–30 hard examples, one-third held out, any silent material loss or false clearance blocks that format), with D-67's disclosure. Other formats are inventory-only. Page reduction is off in the intake release. Chosen (recommended) over: the handoff's plan as written; the assessment's two-week pause with an existing-tools pilot; an inventory-only first release. | 2026-12-19 |
+| D-62 | Permission to sync a matter to SharePoint and a shared Claude project (replaces the 19 Dec "allowed unless someone objects") | **The PM checks the engagement terms at kickoff; the check is not formally recorded.** Chosen over the recommended three-part recorded check (storage, AI processing, external disclosure), a single recorded yes/no, keeping the 19 Dec rule, and a check only above the >2 experts / >200 files threshold. **Accepted with it:** nothing later shows that a given matter was checked, and neither DocIQ nor the sync setup has a record to test before copying. This is a check without evidence, not a control. | 2026-12-20 |
+| D-63 | Retention at matter close | **Delete as decided, 90 days.** The item-level verification log is deleted when the report is issued; the SharePoint copy and the matter's Claude project are deleted 90 days after close. **S-12 is amended to match** (it required preserving the exact source version supporting each table). Chosen over the recommended split (keep source-version identity and final per-item results, holding period set per matter with counsel, holds override) and keeping everything to file close. **Accepted with it:** after issue, the review that cleared a citation cannot be reproduced from DocIQ's records; the ruling does not say how a litigation hold interacts with the 90 days. | 2026-12-20 |
+| D-64 | The intake pilot matter | **A dry run on a closed matter first**, then the next new matter as the real pilot (decision 14 of 19 Dec). Adds about a week. Chosen over the recommended next-matter-only and Project 434's next delivery. The closed matter is not yet named. | 2026-12-20 |
+| D-65 | The three Sprint 5 fidelity branches (Word, spreadsheets, quick pass) | **Test the tips, then cap the rounds** (recommended). Run the assessment's three synthetic cases (Word paragraph/table order, an Excel formula with no saved result, a mixed PDF with an embedded notice) and D-61's blind test on each branch tip. Finish only the branches the dry-run matter's formats need, with at most two more fix-and-review rounds each; this caps D-55, D-57 and D-58's "until clean". The assessment's reproductions were on `build/sprint-5`, where those fixes are not merged, so they show `sprint-5` is unfit for trusted text and say nothing yet about the branches. | 2026-12-20 |
+| D-66 | The paused commit `7dde7cf` on `wip/d51-fix4-d60` | **Rebuild D-60 from `4105aac`** on `build/sprint-5-d51` (recommended), reading the WIP diff as reference only. The WIP branch is kept as history and never merged. Its working folder no longer exists; it holds product changes (`extract.py` 641 lines, `test_extract.py` 570) and 17 session scratch files under `wip_scratch/`, and no gate ever ran on it. | 2026-12-20 |
+| D-67 | D-52's disclosure channel in the intake release | **Index and digest, in the release** (recommended): a coverage-status column in the index and a losses section in Stacie's intake digest. The screen treatment follows later. Until then every document whose losses are only in `processing_log.json` reads FULL; the assessment's three defective test files all returned FULL and KEEP. | 2026-12-20 |
+| D-68 | D-51's quick-pass default for intake runs | **Read images by default** (recommended). Intake runs OCR image regions on MIXED pages; the time is measured on the dry-run delivery. The quick pass stays available for a large, urgent delivery. D-51's skip default stands for non-intake runs until ruled otherwise. | 2026-12-20 |
+| D-69 | What is citable (decision 4 of 19 Dec) | **LI numbers and child IDs, no hash binding.** LI File Nos and their parent-derived child IDs (`LI-06881.01`) are citable; `DIQ-` IDs are not until Stacie indexes the file. Version changes are handled by Stacie's intake-date folders only. Chosen over the recommended binding of every citation to the file's SHA-256 with changed hashes flagged, and over top-level LI numbers only. **Accepted with it:** the assessment showed a replaced file keeps its LI number with zero reconciliation discrepancies, so a citation can point at a version that has since changed and nothing flags it. | 2026-12-20 |
+| D-70 | Duplicates at intake | **Drop exact copies, flag the rest.** Byte-identical files (same SHA-256 already in the matter) are removed as D-14 describes, and each removal is logged; files repeating a client record number are flagged only, never dropped. Chosen over the recommended flag-both-never-drop and hash-only flagging. **Accepted with it:** the removal log is the only record of which delivery each exact copy arrived in. Context: on Project 434 (index as of 2026-12-11), 486 of 5,645 files repeat a record number already in the set. | 2026-12-20 |
+| D-71 | Where intake output goes; S-07 | **A sibling output folder, S-07 deferred** (recommended). DocIQ writes beside the matter folder, never inside it (`walker.py` refuses output inside the source folder), and Synology Cloud Sync is set to copy both. S-07 (user-initiated SharePoint import and publishing at launch) is deferred for the intake release; it remains an Increment 3 launch gate in the 2026-09-09 audit. | 2026-12-20 |
+| D-72 | Party, author and issue-tag values | **Filled by a Claude skill outside DocIQ** (recommended). DocIQ carries the columns, records each value's provenance (load file, filename, detected, skill) and an unverified status until a person confirms it. S-11 (no API key in the core) stands. | 2026-12-20 |
+| D-73 | How S-23's automatic citation correction counts in the verification gate | **One check, never a pass on its own** (recommended). A citation corrected on a unique exact match still needs a second independent check (a person, or an independent read of the page image) before it passes. | 2026-12-20 |
+| D-74 | The second read of cited scanned pages (decision 13 of 19 Dec) | **Tesseract now, on cited scanned pages only.** Tesseract 5.4.0 (installed for D-45) is the second reader; a disagreement with rapidocr fails the item. Chosen over the recommended human-first read with Tesseract benchmarked before adoption, and a human-only read. **Not authorized by this ruling:** bundling Tesseract into the packaged `.exe` is a new dependency and needs Alex's explicit approval when that work starts. Its runtime and packaging cost are unmeasured. | 2026-12-20 |
+| D-75 | S-25's acceptance dataset (1) | **Both: the August 2026 rebuttal memo and a seeded report.** The memo (QC pass of about 470 items, 25 corrections, all in summaries) supplies real summary errors; a seeded copy of an issued report supplies mechanical errors (wrong page, wrong cite, wrong figure) with the seed list sealed from the build. One-third of each held out blind. Chosen over the recommended memo-only and seeded-only. Dataset (2), the Petrobras/MODEC mining questions, is still unselected. | 2026-12-20 |
+| D-76 | Pass criteria for the two verification-gate pilots (decision 11 of 19 Dec) | **Add a false-alarm cap and an adjudicator** (recommended). A pilot passes when the gate misses nothing Stacie's hand check catches, **and** wrongly flags no more than a stated share of items, **and** a third person adjudicates every gate/Stacie disagreement. **The cap's value is not yet ruled** (the question gave 10% as an example only). | 2026-12-20 |
+
+**Status: ruled, recorded, nothing built.** Open with Alex: the Synology backup method (asked of Stacie),
+the closed matter for D-64, the D-76 cap value, D-75's dataset (2), and making both repositories private.
+
 ## D-60 — region OCR reads a page only when it accounts for every picture; otherwise the whole page is read (2026-09-23)
 
 | # | Decision | Ruling | Date |
