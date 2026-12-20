@@ -202,8 +202,12 @@ route), this blocks shipping extracted PDF text until it is fixed or disclosed.
 
 | D-78 | Speed for the rebuild, after Alex asked whether a different language would make the app faster | **Keep Python; reuse unchanged files' extraction, profile, and trial GPU OCR.** Reuse a file's extraction when its SHA-256 is unchanged since the last run; profile one real run and target what it shows; trial onnxruntime's DirectML provider so OCR runs on the GPU, measured against the CPU path before it is adopted. No language change. Basis for the ruling: OCR is nearly all of the added run time (D-51: 3.44x with image reading on; D-19: 5.74 s per scanned page; last full run 103 minutes on 16 threads), and the OCR and PDF engines (onnxruntime, PyMuPDF) are already compiled code. Chosen over the recommended caching-and-profiling only, native hot spots only, and a full rewrite in another language. **Not authorized by this ruling:** installing or bundling the DirectML package is a dependency change and needs Alex's explicit approval when the trial starts. Reusing extraction across runs touches run identity and needs a migration decision. | 2026-12-20 |
 
+| D-79 | The open choices in the report-QC procedure draft (`docs/verification/report_qc_procedure_DRAFT_2026-12-20.md`) and D-76's cap | Five answers. **(a) No backups:** Stacie and Alex have no named backup; a report waits when either is away (chosen over the recommended per-matter backups, fixed firm-wide backups, and a backup for Stacie only). **(b) Log deletion:** the whole log is deleted at issue as D-63 says, but **suspended while a litigation hold or counsel's preservation instruction covers the matter**; the PM confirms none applies before deleting (recommended). **(c) Sampled audit:** a second person rechecks 60 randomly drawn rows already marked pass and reports what was found, e.g. "0 of 60, 95% upper bound about 4.9%" (recommended). **(d) D-76's false-alarm cap: 10% of checked items** (recommended). **(e) QC time:** a new dedicated BQE activity code, added by Alex in BQE, separate from `REPORT:PROOF` (chosen over the recommended `REPORT:PROOF` with a memo tag). The procedure itself stays a draft until Alex adopts it. | 2026-12-20 |
+
 **Status: ruled, recorded, nothing built.** Open with Alex: the Synology backup method (asked of Stacie),
-the closed matter for D-64, the D-76 cap value, D-75's dataset (2), and making both repositories private.
+the closed matter for D-64, D-75's dataset (2), the name of the new BQE QC code (D-79), adopting the
+QC procedure draft, and making both repositories private (working in them while public is permitted,
+2026-12-20).
 
 ## D-60 — region OCR reads a page only when it accounts for every picture; otherwise the whole page is read (2026-09-23)
 

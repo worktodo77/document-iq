@@ -27,8 +27,7 @@ to 25 reports a year.
 | **Signing expert** | Resolves every disagreement between the others and accepts responsibility for the conclusions. |
 | **Alex** | First call when a verification run looks wrong (decision 12). |
 
-**OPEN:** a backup for Stacie and a backup escalation contact, so a report is not held for one
-person. (The independent assessment recommended both; no ruling has been made.)
+**No backups (D-79).** Stacie and Alex have no named backup; a report waits when either is away.
 
 ## Steps
 
@@ -95,26 +94,29 @@ and nothing changed after step 1 without being rechecked.
 ### 8. Log and retention
 
 The working log (the claim list with every mark) is kept until the report is issued and then
-deleted (decision 9, D-63). **OPEN:** whether the final pass/fail per row survives deletion, and
-how a litigation hold interacts with deletion; D-63 does not say.
+deleted (decision 9, D-63). Nothing from it is kept. **Deletion is suspended while a litigation
+hold or a counsel instruction to preserve covers the matter; the PM confirms none applies before
+the log is deleted (D-79).**
 
-## Sampled audit (decision 9)
+## Sampled audit (decision 9, D-79)
 
-**OPEN, and a caution for whoever sets it.** A random sample can bound an error rate but cannot
-clear a report. With zero errors found in a random sample, the one-sided 95% upper bound is about
-4.9% at 60 items and about 1.0% at 300. If exactly one of 500 citations is wrong, checking 60 at
-random misses it 88% of the time. A sample therefore supports a statement like "no discrepancies
-in 60 of 500 pairs; the 95% upper bound is 22 of 500", never "the report is error-free". The sample
-size, who draws it and the population it covers are not yet ruled.
+After step 6, a second person (not the one who marked them) rechecks **60 randomly drawn rows
+already marked pass** against the originals. The result is reported as found: "0 of 60 passed rows
+wrong; one-sided 95% upper bound about 4.9% of passed rows", or the errors found. This measures the
+hand check itself. It cannot clear a report: if exactly one of 500 citations is wrong, checking 60
+at random misses it 88% of the time, so the statement is never "the report is error-free".
+**OPEN:** a report with fewer than 60 passed rows.
 
 ## Pilots (decision 11, D-76)
 
 The DocIQ gate becomes mandatory after two pilots on real reports, run separately from this hand
 check. A pilot passes when the gate misses nothing the hand check catches, wrongly flags no more
-than **[OPEN: the cap, D-76]** of items, and a third person adjudicates every disagreement between
+than **10% of checked items** (D-79 sets D-76's cap), and a third person adjudicates every disagreement between
 the gate and the hand check. Until then this manual procedure is the check.
 
 ## Time record
 
 Stacie and the peer record their QC hours per report in BQE against the matter, so the pilots
-can compare the gate's cost with the hand check's. **OPEN:** an activity code for QC time.
+can compare the gate's cost with the hand check's, under **a new dedicated BQE activity code
+(D-79)** that Alex adds in BQE, kept separate from `REPORT:PROOF` (proofing and formatting). **OPEN
+until Alex creates it:** the code's name.
