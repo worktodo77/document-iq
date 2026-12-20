@@ -1765,3 +1765,21 @@ notes), so `document_index.csv` stays inside the byte-identical claim; its bytes
 byte-for-byte. "New since last run" is **not** a column for exactly this reason: it depends on the
 previous run's ledger in the destination, which is outside the run identity. It belongs to the
 intake digest.
+
+## A-27 — a run cannot tell Stacie what arrived, what it lost, or what changed since the last run
+
+**Raised by:** Alex's rulings of 2026-12-19/20 — decision 16 and D-61 (an intake digest in the
+release), D-67 (losses section), D-81 (requested against received, a later slice).
+**Status:** RAISED on `build/intake-1`. Flipped to APPLIED in the commit after the one that lands it.
+
+A new output, **`intake_digest.md`**, written by default (`PipelineOptions.write_digest`). It counts
+arrivals by intake folder, format and document type; gives the range of each document's *first*
+detected date and the undated count; lists schedule files by a stated extension list (`.xer`, `.mpp`,
+`.mpx`, `.pmxml`, `.pp`; `.xml` is counted as unclassified, never guessed); lists exact-copy groups;
+counts the index's "Losses detected" values; and lists files new, changed, moved or missing against
+the previous run's issued-ID ledger. A hash seen at two old paths makes a new path *new*, not a
+guessed move. Requested-against-received reads "not run" until D-81 is built.
+
+**Outside the claim, by declaration.** `verify/manifest.py` lists it in `EXCLUDED_REASONS`: it embeds
+the generation time and reads the destination's ledger, which the run identity does not include. No
+artifact inside the claim reads the digest. `CONTRACT_VERSION` does not move.

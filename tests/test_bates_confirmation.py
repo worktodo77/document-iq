@@ -518,6 +518,8 @@ def test_no_pipeline_option_silently_decides_for_the_operator():
         "write_workbook": "a deliverable switch; the GUI leaves it on",
         "write_summary_pdf": "a deliverable switch; the GUI leaves it on",
         "write_package": "a deliverable switch; the GUI leaves it on",
+        "write_digest": "a deliverable switch (A-27); the GUI leaves it on, and "
+                        "the digest is outside the claim, so it decides nothing",
     }
     fields = set(PipelineOptions.__dataclass_fields__)
     assert fields == set(accounted), (

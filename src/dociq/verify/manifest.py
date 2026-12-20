@@ -81,6 +81,10 @@ disk right now."""
 EXCLUDED_REASONS = {
     "run_summary.pdf": "embeds a generation timestamp",
     "document_index.xlsx": "the xlsx container embeds a creation timestamp",
+    "intake_digest.md": (
+        "embeds a generation timestamp and compares against the previous "
+        "run's ID ledger, which the destination holds and the run identity does not"
+    ),
     MANIFEST_NAME: "the manifest cannot hash itself",
 }
 """Deliberately outside the claim. Anything not listed here and not matched by

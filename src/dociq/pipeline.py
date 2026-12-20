@@ -72,6 +72,7 @@ from dociq.emit.log import LogBundle, build_log, write_processing_log
 from dociq.emit import paths as emit_paths
 from dociq.emit.paths import OutputLayout
 from dociq.emit.summary import build_summary_data, write_run_summary
+from dociq.emit.digest import DIGEST_NAME, ledger_changes, render_digest, write_digest
 from dociq.identify.bates import (
     BatesDecision,
     BatesPatternError,
@@ -272,6 +273,8 @@ class PipelineOptions:
     write_workbook: bool = True
     write_summary_pdf: bool = True
     write_package: bool = True
+    write_digest: bool = True
+    """``intake_digest.md`` (A-27): outside the claim, so harness runs may skip it."""
     """The three artifacts that need a third-party writer (openpyxl, reportlab)
     or a file copy. Off for harness runs that only care about the claim's four
     artifacts; on for anything an operator will see."""
@@ -639,6 +642,7 @@ _EMITTED_PATTERNS = (
     "reconciliation.csv",
     "processing_log.json",
     "run_summary.pdf",
+    DIGEST_NAME,
     mf.MANIFEST_NAME,
     f"{INCOMPLETE_DIR}/*",
     "upload_package/*",
@@ -1779,6 +1783,16 @@ def run(config: RunConfig, options: PipelineOptions | None = None) -> PipelineOu
                 bates_note=_bates_note(decision, ranges),
                 warnings=tuple(all_warnings),
                 termination=walk_notes.termination,
+            ),
+            stage_out,
+        )
+    if opts.write_digest:
+        write_digest(
+            render_digest(
+                documents + unsupported,
+                matter_name=opts.matter_name,
+                generated_at=stamp.saved_at,
+                changes=ledger_changes(previous, ledger),
             ),
             stage_out,
         )

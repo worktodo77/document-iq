@@ -1,0 +1,235 @@
+"""``intake_digest.md`` — what arrived, for Stacie's email (decision 16, D-61, A-27).
+
+One page a person reads, not a data file. It reports, for this run's matter
+folder:
+
+* what arrived: documents by format, by intake folder and by document type;
+* the range of document dates, from the FIRST date detected in each document,
+  and how many documents carried none;
+* schedule files found, by a stated extension list;
+* exact-copy groups (the same SHA-256 at more than one path);
+* every document the run recorded a loss on, by kind (the index's "Losses
+  detected" column, counted);
+* what is new, changed, moved or missing since the last run in this folder.
+
+**It is outside the byte-identical claim on purpose.** The last section compares
+against the issued-ID ledger the destination folder already holds, and the
+destination is not a run input. So the digest is declared EXCLUDED in the
+manifest with that reason, and the deliverables inside the claim (the index
+among them) never depend on it.
+
+Requested-against-received (D-81) is reported as "not run" until the
+expected-items sheet is built.
+"""
+
+from __future__ import annotations
+
+from collections import Counter
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Iterable, Sequence
+
+from dociq.contracts import DocumentRecord, ProcessingStatus
+from dociq.docid.reconcile import IssuedIdLedger
+from dociq.emit.indexbook import intake_folder, losses_detected
+from dociq.emit.paths import OutputLayout, write_text_deterministic
+
+__all__ = [
+    "DIGEST_NAME",
+    "SCHEDULE_EXTENSIONS",
+    "LedgerChanges",
+    "ledger_changes",
+    "render_digest",
+    "write_digest",
+]
+
+DIGEST_NAME = "intake_digest.md"
+
+SCHEDULE_EXTENSIONS: tuple[str, ...] = (".xer", ".mpp", ".mpx", ".pmxml", ".pp")
+"""Primavera P6 export, Microsoft Project (native and exchange), P6 XML, Asta
+Powerproject. ``.xml`` is NOT in the list: a P6 or Project XML export cannot be
+told from any other XML by extension, so the digest counts ``.xml`` files
+separately as unclassified rather than guessing."""
+
+NONE_LOSS = "None detected"
+
+
+@dataclass(frozen=True, slots=True)
+class LedgerChanges:
+    """This run against the previous run's issued-ID ledger, by relative path."""
+
+    compared: bool
+    new: tuple[str, ...] = ()
+    changed: tuple[str, ...] = ()
+    moved: tuple[tuple[str, str], ...] = ()
+    missing: tuple[str, ...] = ()
+    note: str = ""
+
+
+def ledger_changes(
+    previous: IssuedIdLedger | None, current: IssuedIdLedger
+) -> LedgerChanges:
+    """Classify every path as new, changed (same path, different bytes), moved
+    (bytes seen before at another path) or missing (in the previous run, gone
+    now). Unchanged paths are not listed.
+
+    A hash seen at more than one previous path cannot say which one moved, so a
+    new path holding such bytes is reported as new, never as a guessed move.
+    """
+    if previous is None:
+        return LedgerChanges(
+            compared=False,
+            note="No earlier run in this output folder: nothing to compare against.",
+        )
+    if previous.is_stale():
+        return LedgerChanges(
+            compared=False,
+            note=("The previous run's ID ledger does not match its own content "
+                  "hash, so it was not used; changes since the last run are unknown."),
+        )
+    prev_by_path = {e.rel_path: e.sha256 for e in previous.entries}
+    cur_by_path = {e.rel_path: e.sha256 for e in current.entries}
+    prev_paths_by_hash: dict[str, list[str]] = {}
+    for path, sha in prev_by_path.items():
+        prev_paths_by_hash.setdefault(sha, []).append(path)
+    cur_hashes = set(cur_by_path.values())
+
+    new: list[str] = []
+    changed: list[str] = []
+    moved: list[tuple[str, str]] = []
+    for path, sha in sorted(cur_by_path.items()):
+        if path in prev_by_path:
+            if prev_by_path[path] != sha:
+                changed.append(path)
+            continue
+        olds = [p for p in prev_paths_by_hash.get(sha, ()) if p not in cur_by_path]
+        if len(olds) == 1:
+            moved.append((olds[0], path))
+        else:
+            new.append(path)
+    moved_from = {old for old, _ in moved}
+    missing = sorted(
+        p for p, sha in prev_by_path.items()
+        if p not in cur_by_path and p not in moved_from and sha not in cur_hashes
+    )
+    return LedgerChanges(True, tuple(new), tuple(changed), tuple(moved), tuple(missing))
+
+
+def _table(rows: Iterable[tuple[str, int]], head: tuple[str, str]) -> list[str]:
+    out = [f"| {head[0]} | {head[1]} |", "|---|---:|"]
+    out.extend(f"| {k or '(none)'} | {v:,} |" for k, v in rows)
+    return out
+
+
+def _paths(title: str, items: Sequence[str], limit: int = 50) -> list[str]:
+    out = [f"**{title}: {len(items):,}**", ""]
+    out.extend(f"- `{p}`" for p in items[:limit])
+    if len(items) > limit:
+        out.append(f"- … and {len(items) - limit:,} more (full list in "
+                   "`document_index.csv`)")
+    out.append("")
+    return out
+
+
+def render_digest(
+    documents: Sequence[DocumentRecord],
+    *,
+    matter_name: str,
+    generated_at: str,
+    changes: LedgerChanges,
+) -> str:
+    """The digest's Markdown text. ``documents`` is the whole inventory
+    (extracted and unsupported); the order it arrives in does not matter."""
+    docs = sorted(documents, key=lambda d: (d.rel_path, d.doc_id))
+    top = [d for d in docs if d.parent_doc_id is None]
+    lines = [
+        f"# Intake digest — {matter_name}",
+        "",
+        f"Generated {generated_at}. {len(top):,} file(s) in the matter folder; "
+        f"{len(docs) - len(top):,} more recovered from inside them (attachments, "
+        "archive members, embedded documents).",
+        "",
+        "## What arrived",
+        "",
+    ]
+    lines += _table(sorted(Counter(intake_folder(d.rel_path) for d in top).items()),
+                    ("Intake folder", "Files"))
+    lines += [""]
+    lines += _table(sorted(Counter(d.ext.lstrip(".") or "(no extension)"
+                                   for d in docs).items()),
+                    ("Format", "Documents"))
+    lines += [""]
+    typed = Counter(d.doc_type for d in docs if d.doc_type)
+    if typed:
+        lines += _table(sorted(typed.items()), ("Document type", "Documents"))
+        lines += [""]
+    lines += [f"{sum(1 for d in docs if not d.doc_type):,} document(s) have no "
+              "document type.", ""]
+
+    firsts = sorted(d.detected_dates[0] for d in docs if d.detected_dates)
+    undated = len(docs) - len(firsts)
+    lines += ["## Document dates", ""]
+    if firsts:
+        lines += [f"From **{firsts[0]}** to **{firsts[-1]}**, taking the first date "
+                  "found in each document (a proxy for the document's date, not a "
+                  "ruling on it)."]
+    lines += [f"**{undated:,} document(s) carried no date** and belong in an "
+              "undated group in any chronological view.", ""]
+
+    lines += ["## Schedule files", ""]
+    sched = [d.rel_path for d in docs if d.ext.lower() in SCHEDULE_EXTENSIONS]
+    lines += _paths(f"Schedule files ({', '.join(SCHEDULE_EXTENSIONS)})", sched)
+    xml = sum(1 for d in docs if d.ext.lower() == ".xml")
+    if xml:
+        lines += [f"{xml:,} `.xml` file(s) not classified: an XML schedule "
+                  "export cannot be told from other XML by its extension.", ""]
+
+    lines += ["## Exact copies", ""]
+    by_hash: dict[str, list[str]] = {}
+    for d in docs:
+        if d.sha256:
+            by_hash.setdefault(d.sha256, []).append(d.rel_path)
+    groups = sorted(sorted(v) for v in by_hash.values() if len(v) > 1)
+    lines += [f"**{len(groups):,} group(s)** of byte-identical files "
+              f"({sum(len(g) for g in groups):,} files)."]
+    lines += [f"- {' = '.join(f'`{p}`' for p in g)}" for g in groups[:50]]
+    if len(groups) > 50:
+        lines += [f"- … and {len(groups) - 50:,} more groups"]
+    lines += [""]
+
+    lines += ["## What the run could not read", "",
+              "Counted from the index's *Losses detected* column. It reports what "
+              "DocIQ noticed; a document listed as \"None detected\" was not "
+              "thereby proven to have been read completely.", ""]
+    loss_kinds: Counter[str] = Counter()
+    lossy: list[str] = []
+    for d in docs:
+        got = losses_detected(d)
+        if got != NONE_LOSS:
+            lossy.append(d.rel_path)
+            loss_kinds.update(got.split("; "))
+    lines += _table(sorted(loss_kinds.items()), ("Loss", "Documents"))
+    lines += [""]
+    lines += _paths("Documents with a loss recorded", lossy)
+    failed = sum(1 for d in docs if d.status is ProcessingStatus.FAILED)
+    unsupported = sum(1 for d in docs if d.status is ProcessingStatus.UNSUPPORTED)
+    lines += [f"{failed:,} failed to read; {unsupported:,} are in a format DocIQ "
+              "inventories but does not read.", ""]
+
+    lines += ["## Since the last run", ""]
+    if not changes.compared:
+        lines += [changes.note, ""]
+    else:
+        lines += _paths("New", changes.new)
+        lines += _paths("Changed (same path, different contents)", changes.changed)
+        lines += _paths("Moved or renamed (same contents)",
+                        [f"{a} → {b}" for a, b in changes.moved])
+        lines += _paths("Missing (in the last run, not in this one)", changes.missing)
+
+    lines += ["## Requested against received", "",
+              "Not run: the expected-items sheet (D-81) is not built yet.", ""]
+    return "\n".join(lines).rstrip("\n") + "\n"
+
+
+def write_digest(text: str, layout: OutputLayout) -> Path:
+    return write_text_deterministic(layout.root / DIGEST_NAME, text)
