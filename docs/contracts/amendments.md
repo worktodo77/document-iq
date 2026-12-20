@@ -1741,7 +1741,7 @@ full write-up is on `build/sprint-5-d51`. At that branch's merge, keep its entry
 **Raised by:** Alex's rulings of 2026-12-19/20 — D-61 (the intake release is inventory and index
 first), D-67 (losses visible in the index), D-72 and D-82 (interpretive and filename fields filled
 outside DocIQ).
-**Status:** RAISED on `build/intake-1`. Flipped to APPLIED in the commit after the one that lands it.
+**Status:** APPLIED in `bf2d67b` on `build/intake-1`.
 
 `INDEX_COLUMNS` gains eleven columns, **appended** after "Omission approved by" so every consumer
 that reads by position is unchanged:
@@ -1770,7 +1770,7 @@ intake digest.
 
 **Raised by:** Alex's rulings of 2026-12-19/20 — decision 16 and D-61 (an intake digest in the
 release), D-67 (losses section), D-81 (requested against received, a later slice).
-**Status:** RAISED on `build/intake-1`. Flipped to APPLIED in the commit after the one that lands it.
+**Status:** APPLIED in `2bbba08` on `build/intake-1`.
 
 A new output, **`intake_digest.md`**, written by default (`PipelineOptions.write_digest`). It counts
 arrivals by intake folder, format and document type; gives the range of each document's *first*
