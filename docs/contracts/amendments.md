@@ -1789,7 +1789,7 @@ artifact inside the claim reads the digest. `CONTRACT_VERSION` does not move.
 **Raised by:** Alex's rulings of 2026-12-20, D-84 to D-88 (a local vision model inside DocIQ;
 Moondream2 as a finding aid; outside the claim; installed into DocIQ's venv; with no GPU, ask the
 operator with an estimate).
-**Status:** RAISED on `build/images-1`. Flipped to APPLIED in the commit after the one that lands it.
+**Status:** APPLIED in `823f1dc` on `build/images-1`.
 
 A new package, `dociq.images`, and a new output, **`image_descriptions.csv`**, one row per picture at
 each place it appears: Doc ID, path, page, picture number, picture SHA-256, size, the description
