@@ -1728,3 +1728,10 @@ the page's `M_IMAGE_UNREAD` marker. A region that is read and holds no text is
 counted in a document note rather than marked: a site photograph has no words,
 and a warning that fires on the normal case teaches an operator to stop reading
 warnings.
+
+## A-25 — a run cannot say it chose not to read the images on its text pages
+
+**Raised by:** Alex's rulings of 2026-09-11 (D-51), 2026-09-14 (D-54) and 2026-09-23 (D-59).
+**Status:** RAISED. **Built on `build/sprint-5-d51` (and, for D-59, `build/sprint-5-word`), not on
+`build/sprint-5`.** This entry is a stub (2026-12-20) so the two registers agree on this branch; the
+full write-up is on `build/sprint-5-d51`. At that branch's merge, keep its entry and drop this one.
