@@ -333,7 +333,8 @@ tests = ["tests/test_images.py"]
 
 # A-29 is "raised" for exactly one commit and flipped in the next.
 [amendment.A-29]
-status = "raised"
+status = "applied"
+adopted_in = "6dfca85"
 title = "an operator run cannot be asked whether to spend hours describing pictures on the CPU"
 raised_by = "Alex's ruling 2026-12-20 (D-88); A-28's open item"
 wired_in = { "src/dociq/gui/pipeline.py" = ["ImageCpuConfirm", "PipelineAPI"], "src/dociq/adapter.py" = ["RealPipeline", "DESCRIBE_IMAGES"], "src/dociq/gui/mock_pipeline.py" = ["MockPipeline"], "src/dociq/gui/main_window.py" = ["PICTURES", "_RunWorker", "MainWindow"], "src/dociq/gui/screens.py" = ["PicturesOnCpuScreen", "estimate_text"] }

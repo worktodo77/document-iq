@@ -1818,7 +1818,7 @@ and device. Each unique picture is described once.
 ## A-29 — an operator run cannot be asked whether to spend hours describing pictures on the CPU
 
 **Raised by:** Alex's ruling of 2026-12-20, D-88, and A-28's open item.
-**Status:** RAISED on `build/images-1`. Flipped to APPLIED in the commit after the one that lands it.
+**Status:** APPLIED in `6dfca85` on `build/images-1`.
 
 `PipelineAPI.run` gains `confirm_image_cpu: ImageCpuConfirm | None = None`, carried by every
 implementation (the real adapter, the mock, the protocol) with a `None` default so existing callers are
