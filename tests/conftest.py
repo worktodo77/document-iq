@@ -45,3 +45,13 @@ def real_run(tmp_path_factory):
     outcome = pipe.run(RunRequest(str(FIXTURES), str(out / "matter")),
                        events.append, lambda: False)
     return outcome, events, out / "matter"
+
+
+@pytest.fixture(autouse=True)
+def _no_picture_descriptions_by_default(monkeypatch):
+    """Tests drive the real adapter over the fixture corpus; describing its
+    pictures would load the vision model. ``tests/test_images_gui.py`` turns it
+    back on where the default itself is under test (D-84)."""
+    from dociq import adapter
+
+    monkeypatch.setattr(adapter, "DESCRIBE_IMAGES", False)

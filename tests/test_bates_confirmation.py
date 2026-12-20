@@ -350,7 +350,8 @@ class _SlowConfirmPipeline:
     def disclosure(self):
         return ""
 
-    def run(self, request, on_progress, should_cancel, confirm_bates=None):
+    def run(self, request, on_progress, should_cancel, confirm_bates=None,
+            confirm_image_cpu=None):
         from dociq.gui.pipeline import RunOutcome, TokenEstimate
         from dociq.contracts import RunConfig, RunResult
 

@@ -326,7 +326,8 @@ def test_every_rendered_seam_field_reaches_a_screen(app, real_run, package):
         def disclosure(self):
             return ""
 
-        def run(self, request, on_progress, should_cancel, confirm_bates=None):
+        def run(self, request, on_progress, should_cancel, confirm_bates=None,
+            confirm_image_cpu=None):
             return outcome
 
         def matter_layout_note(self, outcome):

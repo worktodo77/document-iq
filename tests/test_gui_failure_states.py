@@ -118,7 +118,8 @@ class _StubPipeline:
     def disclosure(self):
         return ""
 
-    def run(self, request, on_progress, should_cancel, confirm_bates=None):
+    def run(self, request, on_progress, should_cancel, confirm_bates=None,
+            confirm_image_cpu=None):
         self.runs += 1
         self.requests.append(request)
         if self.raises is not None and self.runs <= self.raises_times:
@@ -306,7 +307,8 @@ def test_a_second_run_cannot_start_over_a_live_one(app, tmp_path):
     release = threading.Event()
 
     class _Blocking(_StubPipeline):
-        def run(self, request, on_progress, should_cancel, confirm_bates=None):
+        def run(self, request, on_progress, should_cancel, confirm_bates=None,
+            confirm_image_cpu=None):
             self.runs += 1
             self.requests.append(request)
             release.wait(10.0)

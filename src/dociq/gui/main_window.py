@@ -32,6 +32,7 @@ from dociq.gui.pipeline import (
     get_pipeline,
 )
 from dociq.gui.screens import (
+    PicturesOnCpuScreen,
     BatesConfirmScreen,
     DetailScreen,
     HandoffScreen,
@@ -54,7 +55,7 @@ from dociq.gui.view_models import (
 from dociq.gui.widgets import DisclosureBar, HeaderBar, Rule, ICON_ICO
 from dociq.runstate import RunAborted
 
-SETUP, PROGRESS, SUMMARY, DETAIL, CHECKLIST, HANDOFF, BATES = range(7)
+SETUP, PROGRESS, SUMMARY, DETAIL, CHECKLIST, HANDOFF, BATES, PICTURES = range(8)
 
 ANSWER_POLL_S = 0.02
 """How often the blocked worker re-checks for an answer, in seconds.
@@ -96,6 +97,8 @@ class _RunWorker(QObject):
     aborted = Signal(str)          # RunAborted reached here — a stop, not a fault
     bates_asked = Signal(object)   # BatesProposal — queued to the GUI thread
     bates_settled = Signal()       # the prompt is over, however it ended
+    pictures_asked = Signal(int, float)  # D-88: (remaining, estimated seconds)
+    pictures_settled = Signal()
 
     def __init__(self, pipeline: PipelineAPI, request: RunRequest) -> None:
         super().__init__()
@@ -143,6 +146,29 @@ class _RunWorker(QObject):
             # is still asking a question nobody can answer.
             self.bates_settled.emit()
 
+    def confirm_image_cpu(self, remaining: int, seconds: float) -> bool:
+        """D-88, on the WORKER THREAD: no GPU, so ask before hours of CPU time.
+
+        The same handshake as :meth:`confirm_bates`, for the same reasons: the
+        screen is built on the GUI thread, the wait is polled so a stop reaches
+        it, and a stop raises rather than being recorded as "skip".
+        """
+        if self._cancelled:
+            raise RunAborted("the run was already stopping")
+        self._answer = None
+        self._answered.clear()
+        self.pictures_asked.emit(remaining, seconds)
+        try:
+            while not self._answered.wait(ANSWER_POLL_S):
+                if self._cancelled:
+                    raise RunAborted(
+                        "the run was stopped while the picture question was open")
+            if self._answer is None:
+                raise RunAborted("no answer was given on describing pictures")
+            return self._answer
+        finally:
+            self.pictures_settled.emit()
+
     def start(self) -> None:
         try:
             outcome = self._pipeline.run(
@@ -150,6 +176,7 @@ class _RunWorker(QObject):
                 self.progressed.emit,
                 lambda: self._cancelled,
                 confirm_bates=self.confirm_bates,
+                confirm_image_cpu=self.confirm_image_cpu,
             )
         except RunAborted as aborted:
             # The real pipeline handles its own cancellation and returns a
@@ -244,8 +271,9 @@ class MainWindow(QMainWindow):
         self.checklist = ProfileChecklistScreen(self.theme)
         self.handoff = HandoffScreen(self.theme)
         self.bates = BatesConfirmScreen(self.theme)
+        self.pictures = PicturesOnCpuScreen(self.theme)
         for screen in (self.setup, self.progress, self.summary, self.detail,
-                       self.checklist, self.handoff, self.bates):
+                       self.checklist, self.handoff, self.bates, self.pictures):
             self.stack.addWidget(screen)
         lay.addWidget(self.stack, 1)
         self.setCentralWidget(root)
@@ -293,6 +321,10 @@ class MainWindow(QMainWindow):
         self.bates.confirmed.connect(lambda: self._answer_bates(True))
         self.bates.declined.connect(lambda: self._answer_bates(False))
         self.bates.stop_requested.connect(self.cancel_run)
+        # D-88. The same rule: every button must unblock the waiting worker.
+        self.pictures.confirmed.connect(lambda: self._answer_bates(True))
+        self.pictures.declined.connect(lambda: self._answer_bates(False))
+        self.pictures.stop_requested.connect(self.cancel_run)
 
     # -- flow ---------------------------------------------------------------
 
@@ -494,6 +526,8 @@ class MainWindow(QMainWindow):
         worker.progressed.connect(self.progress.append)
         worker.bates_asked.connect(self._ask_bates)
         worker.bates_settled.connect(self._bates_settled)
+        worker.pictures_asked.connect(self._ask_pictures)
+        worker.pictures_settled.connect(self._pictures_settled)
         worker.finished.connect(self._run_finished)
         worker.failed.connect(self._run_failed)
         worker.aborted.connect(self._run_aborted)
@@ -553,6 +587,16 @@ class MainWindow(QMainWindow):
         no longer moving.
         """
         if self.stack.currentIndex() == BATES:
+            self.stack.setCurrentIndex(PROGRESS)
+
+    def _ask_pictures(self, remaining: int, seconds: float) -> None:
+        """D-88: a screen swap, not a modal dialog, for the reason
+        :meth:`_ask_bates` gives."""
+        self.pictures.show_estimate(remaining, seconds)
+        self.stack.setCurrentIndex(PICTURES)
+
+    def _pictures_settled(self) -> None:
+        if self.stack.currentIndex() == PICTURES:
             self.stack.setCurrentIndex(PROGRESS)
 
     def thread_running(self) -> bool:

@@ -1759,3 +1759,74 @@ class HandoffScreen(QWidget):
         clipboard = QApplication.clipboard()
         if clipboard is not None and self._view is not None:
             clipboard.setText(self._view.output_root)
+
+
+class PicturesOnCpuScreen(QWidget):
+    """D-88 — no GPU on this machine: describe the pictures on the CPU, or skip?
+
+    The run is paused here. The figures are this machine's own: the pipeline
+    timed the first few pictures before asking, so the estimate is not a
+    figure measured on some other computer. Skipping is a ruling the run
+    records; stopping is not a ruling at all, so it is a separate action.
+    """
+
+    confirmed = Signal()
+    declined = Signal()
+    stop_requested = Signal()
+
+    def __init__(self, theme: Theme, parent=None) -> None:
+        super().__init__(parent)
+        self._theme = theme
+        page, lay = _page(theme)
+        title = QLabel("Describe the pictures without a graphics card?")
+        title.setFont(theme.title(16))
+        title.setStyleSheet(f"color: {theme.palette.navy};")
+        lay.addWidget(title)
+        lay.addWidget(_muted(
+            "The run is paused here. This computer has no usable graphics card, "
+            "so DocIQ timed a few pictures on its processor. Descriptions are a "
+            "search aid written by a model, never evidence. Skipping leaves every "
+            "picture listed, and the record is otherwise unchanged.", theme, 10))
+        lay.addSpacing(UNIT)
+        figures = QHBoxLayout()
+        figures.setSpacing(UNIT * 6)
+        self._remaining = StatFigure("0", "Pictures left", theme)
+        self._time = StatFigure("0", "Estimated time", theme)
+        for fig in (self._remaining, self._time):
+            figures.addWidget(fig)
+        figures.addStretch(1)
+        lay.addLayout(figures)
+        lay.addStretch(1)
+        lay.addWidget(Rule(theme))
+        foot = QHBoxLayout()
+        stop = _button("Stop this run", theme, "link")
+        stop.clicked.connect(self.stop_requested.emit)
+        foot.addWidget(stop)
+        foot.addStretch(1)
+        skip = _button("Skip pictures this run", theme, "secondary")
+        skip.clicked.connect(self.declined.emit)
+        foot.addWidget(skip)
+        self._go = _button("Describe them", theme, "primary")
+        self._go.setFont(theme.body_strong(10))
+        self._go.clicked.connect(self.confirmed.emit)
+        foot.addWidget(self._go)
+        lay.addLayout(foot)
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.addWidget(page)
+
+    def show_estimate(self, remaining: int, seconds: float) -> None:
+        self._shown = (f"{remaining:,}", estimate_text(seconds))
+        self._remaining.set_value(self._shown[0])
+        self._time.set_value(self._shown[1])
+
+    def shown(self) -> tuple[str, str]:
+        """``(pictures left, estimated time)`` as displayed. For tests."""
+        return getattr(self, "_shown", ("", ""))
+
+
+def estimate_text(seconds: float) -> str:
+    """``about 22 hours`` / ``about 40 minutes`` — whole units, never false precision."""
+    if seconds < 90 * 60:
+        return f"about {max(1, round(seconds / 60))} min"
+    return f"about {seconds / 3600:.0f} h" if seconds >= 10 * 3600 else f"about {seconds / 3600:.1f} h"

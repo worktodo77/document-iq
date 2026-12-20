@@ -668,7 +668,7 @@ class MockPipeline:
         )
 
     def run(self, request: RunRequest, on_progress, should_cancel,
-            confirm_bates=None) -> RunOutcome:
+            confirm_bates=None, confirm_image_cpu=None) -> RunOutcome:
         """``confirm_bates`` is ACCEPTED AND NEVER CALLED, deliberately.
 
         The mock's corpus is unstamped — every page carries ``bates=None`` — and

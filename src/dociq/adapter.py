@@ -32,6 +32,13 @@ from dataclasses import replace
 from pathlib import Path
 
 from dociq import pipeline as core
+
+DESCRIBE_IMAGES = True
+"""D-84: an operator run describes pictures. A module setting rather than a
+literal so the test suite can switch it off for the many tests that drive the
+real adapter over the fixture corpus: they would otherwise load a 3.7 GB model,
+or on a machine with no GPU spend minutes timing pictures on the CPU. The test
+that pins this default sets it back to True explicitly."""
 from dociq.contracts import (
     DocIQError,
     Disposition,
@@ -883,6 +890,7 @@ class RealPipeline:
         on_progress,
         should_cancel,
         confirm_bates: BatesConfirm | None = None,
+        confirm_image_cpu=None,
     ) -> RunOutcome:
         """One real run of §4's six stages, reported as the GUI reads it."""
         matter = Path(request.source_root).name
@@ -941,6 +949,11 @@ class RealPipeline:
                 # was asked, and a machine confirmation recorded as one is the
                 # honest fallback the headless harnesses already use.
                 auto_confirm_bates=False,
+                # D-84: an operator run describes pictures. D-88: with no GPU
+                # the operator is asked, through this callback, before hours of
+                # CPU time are spent.
+                describe_images=DESCRIBE_IMAGES,
+                confirm_image_cpu=confirm_image_cpu,
             ),
         )
 

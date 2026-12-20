@@ -1814,3 +1814,17 @@ and device. Each unique picture is described once.
   "Pictures" section of the intake digest.
 
 `CONTRACT_VERSION` does not move: no contract type changes.
+
+## A-29 — an operator run cannot be asked whether to spend hours describing pictures on the CPU
+
+**Raised by:** Alex's ruling of 2026-12-20, D-88, and A-28's open item.
+**Status:** RAISED on `build/images-1`. Flipped to APPLIED in the commit after the one that lands it.
+
+`PipelineAPI.run` gains `confirm_image_cpu: ImageCpuConfirm | None = None`, carried by every
+implementation (the real adapter, the mock, the protocol) with a `None` default so existing callers are
+unchanged. The real adapter now builds every operator run with `describe_images=True` and passes the
+callback through. On the GUI, the worker thread asks through the same polled handshake as the Bates
+confirmation (A-14): a new screen, `PicturesOnCpuScreen`, shows the pictures left and the estimated
+time from this machine's own timings, with "Describe them", "Skip pictures this run" and "Stop this
+run". A stop or a closed window raises `RunAborted` and is never recorded as a skip. This closes A-28's
+open item: an operator run now describes pictures, and asks first when there is no GPU.

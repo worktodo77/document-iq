@@ -656,6 +656,10 @@ ProgressCallback = Callable[[ProgressEvent], None]
 CancelCheck = Callable[[], bool]
 
 
+ImageCpuConfirm = Callable[[int, float], bool]
+"""D-88: ``(pictures remaining, estimated seconds) -> describe them on the CPU?``"""
+
+
 class PipelineAPI(Protocol):
     """What the GUI is allowed to ask of the pipeline. Nothing more."""
 
@@ -697,8 +701,14 @@ class PipelineAPI(Protocol):
         on_progress: ProgressCallback,
         should_cancel: CancelCheck,
         confirm_bates: "BatesConfirm | None" = None,
+        confirm_image_cpu: "ImageCpuConfirm | None" = None,
     ) -> RunOutcome:
         """Run the pipeline.
+
+        ``confirm_image_cpu`` is D-88's question: on a machine with no GPU,
+        ``(pictures remaining, estimated seconds)`` after the first few are
+        timed, answered True to describe them on the CPU. ``None`` means nobody
+        to ask, and the pipeline skips the rest and records that it did.
 
         ``confirm_bates`` carries §4 Stage 3's operator confirmation across the
         seam (A-14). It is **optional with a None default** so that every
