@@ -1866,7 +1866,7 @@ time. An Outlook `.msg` is expanded in the walker's own scratch folder (`<output
 
 **Raised by:** Alex's rulings D-83 ("TXT + cell-addressed tables") and D-91 (the CSVs are listed in a
 separate `tables.json`), both 2026-12-20.
-**Status:** RAISED on `build/tables-1`.
+**Status:** APPLIED in `63b801d` on `build/tables-1`.
 
 A worksheet's or a Word, PowerPoint or CSV table's values reach the clean text as tab-separated rows, so
 a quote matches, but a reader cannot say which cell a figure came from: the row text carries no column,
