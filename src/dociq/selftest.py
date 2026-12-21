@@ -511,11 +511,19 @@ def main(argv: list[str] | None = None) -> int:
         chk.expect(man.log_content_sha256 is not None,
                    "the log's content section is hashed separately from its run "
                    "section")
-        chk.expect(len(man.deterministic) == n_text + 2,
-                   "the claim covers clean_text/*, sources.json and "
-                   "document_index.csv and nothing else",
+        # A-32 (D-83, D-91): plus tables.json and one CSV per document it lists.
+        table_map = json.loads((outcome.layout.root / "tables.json")
+                               .read_text(encoding="utf-8"))
+        chk.expect(len(man.deterministic) == n_text + 3 + len(table_map)
+                   and all(rel in man.deterministic for rel in table_map.values()),
+                   "the claim covers clean_text/*, sources.json, "
+                   "document_index.csv, tables.json and the table CSVs it lists, "
+                   "and nothing else",
                    f"{len(man.deterministic)} file(s) in the claim, "
                    f"{len(man.adjacent)} adjacent")
+        chk.expect(len(table_map) >= 1,
+                   "the worksheet and CSV fixtures are written cell by cell",
+                   f"{len(table_map)} document(s) with tables")
         chk.expect(set(man.excluded) >= {"run_summary.pdf",
                                          "document_index.xlsx",
                                          "processing_log.json"},

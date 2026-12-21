@@ -357,3 +357,11 @@ title = "a picture in an attachment or an archive member is never described"
 raised_by = "A-28's open item"
 wired_in = { "src/dociq/images/collect.py" = ["collect_images", "load", "ImageRef", "Collection", "_Expander", "SKIP_CONTAINER"], "src/dociq/images/describe.py" = ["describe_all"], "src/dociq/pipeline.py" = ["run"] }
 tests = ["tests/test_images.py"]
+
+# A-32 is "raised" for exactly one commit and flipped in the next.
+[amendment.A-32]
+status = "raised"
+title = "a figure in a table can be quoted but not cited by its cell"
+raised_by = "Alex's rulings D-83 and D-91 of 2026-12-20"
+wired_in = { "src/dociq/contracts.py" = ["CONTRACT_VERSION", "TableCell", "TableRecord", "PageRecord", "DocumentRecord", "column_letters"], "src/dociq/ingest/pagemodel.py" = ["make_page", "synthetic_pages", "table_header_line", "table_cells"], "src/dociq/ingest/extract.py" = ["_extract_docx", "_extract_xlsx", "_extract_xls", "_extract_csv", "_extract_pptx"], "src/dociq/ingest/walker.py" = ["_page_from_jsonable", "_table_from_jsonable"], "src/dociq/emit/cleantext.py" = ["render_document", "table_pointer", "write_clean_text"], "src/dociq/emit/tables.py" = ["write_tables"], "src/dociq/emit/paths.py" = ["OutputLayout"], "src/dociq/verify/manifest.py" = ["DETERMINISTIC_PATTERNS"], "src/dociq/pipeline.py" = ["run"] }
+tests = ["tests/test_tables.py"]

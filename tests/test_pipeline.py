@@ -92,8 +92,12 @@ def test_the_claim_covers_the_four_named_artifacts_and_no_more(outcome):
     covered = set(outcome.manifest.deterministic)
     assert "sources.json" in covered
     assert "document_index.csv" in covered
+    # A-32 (D-83, D-91) adds the table CSVs and their map; tables.json is written
+    # on every run, as {} when no document has a table.
+    assert "tables.json" in covered
     assert all(
-        k.startswith("clean_text/") or k in {"sources.json", "document_index.csv"}
+        k.startswith(("clean_text/", "tables/"))
+        or k in {"sources.json", "document_index.csv", "tables.json"}
         for k in covered
     )
     assert outcome.manifest.log_content_sha256

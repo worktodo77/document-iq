@@ -56,8 +56,10 @@ from ..runstate import INCOMPLETE_DIR
 MANIFEST_NAME = "output_manifest.json"
 
 DETERMINISTIC_PATTERNS = ("clean_text/*.txt", "sources.json",
-                          "document_index.csv")
-"""Covered by the byte-identical claim, in the order the freeze doc lists them."""
+                          "document_index.csv", "tables/*.csv", "tables.json")
+"""Covered by the byte-identical claim, in the order the freeze doc lists them.
+``tables/*.csv`` and ``tables.json`` joined in amendment A-32 (D-83, D-91): they
+are the same page records as the clean text, cell by cell."""
 
 ADJACENT_PATTERNS = ("reconciliation.csv", "doc_ids_issued.json",
                      "profile/*.yaml", "upload_package/*")

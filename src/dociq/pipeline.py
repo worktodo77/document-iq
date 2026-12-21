@@ -60,6 +60,7 @@ from dociq.docid.reconcile import (
     reconcile,
 )
 from dociq.emit.cleantext import write_clean_text, write_sources_json
+from dociq.emit.tables import write_tables
 from dociq.emit.handoff import build_upload_package
 from dociq.emit.indexbook import (
     build_index_rows,
@@ -658,6 +659,8 @@ def _hashes_of(written: Sequence[Path], layout: OutputLayout) -> dict[str, str]:
 _EMITTED_PATTERNS = (
     "clean_text/*.txt",
     "sources.json",
+    "tables/*.csv",
+    "tables.json",
     "document_index.csv",
     "document_index.xlsx",
     "reconciliation.csv",
@@ -1685,6 +1688,9 @@ def run(config: RunConfig, options: PipelineOptions | None = None) -> PipelineOu
     text_result = write_clean_text(documents, stage_out)
     written.extend(stage_out.root / rel for _, rel in text_result.sources)
     written.append(write_sources_json(text_result, stage_out))
+    # A-32 (D-83, D-91): every table and worksheet, cell by cell, inside the
+    # claim beside the clean text that points to it.
+    written.extend(write_tables(documents, stage_out).paths)
     # A-26: Stacie's receipt fields, from the index row each document matched.
     # Inputs only (the index is a hashed run input), so the index stays inside
     # the byte-identical claim.

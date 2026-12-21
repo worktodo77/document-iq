@@ -44,15 +44,16 @@ def test_every_page_and_document_field_survives_the_resume_journal():
     import dataclasses
 
     from dociq.contracts import (Disposition, DocumentRecord, PageKind, PageRecord,
-                                 to_jsonable)
+                                 TableCell, TableRecord, to_jsonable)
 
     page = PageRecord(
-        page_no=1, text="letterhead\nNOTICE OF DELAY\nfooter", kind=PageKind.MIXED,
+        page_no=1, text="letterhead\nNOTICE OF DELAY\n[table 1]\nfooter", kind=PageKind.MIXED,
         ocr_conf=0.9123, ocr_line_count=3, ocr_low_conf_lines=1,
         bates="MNFV 000391", section="HSE STATISTICS",
         section_tier=walker.RecognitionTier.OUTLINE, disposition=Disposition.DROP,
         drop_rule="progress-report:hse-statistics", notes=("a page note",),
-        image_line_span=(1, 1))
+        image_line_span=(1, 1),
+        tables=(TableRecord(1, "table", "", 2, (TableCell(1, 1, "footer"),)),))
     page.validate()
     doc = DocumentRecord(
         doc_id="DIQ-000007", rel_path="a/b.pdf", filename="b.pdf", sha256="0" * 64,

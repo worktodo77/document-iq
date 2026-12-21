@@ -46,6 +46,8 @@ from ..contracts import (
     RecognitionTier,
     RunConfig,
     RunResult,
+    TableCell,
+    TableRecord,
     canonical_json,
     document_sort_key,
     to_jsonable,
@@ -680,7 +682,17 @@ def _page_from_jsonable(d: dict) -> PageRecord:
         # image lines back into the Bates zone; the contract refuses that record,
         # which is the loud failure a missing key has to reach.
         image_line_span=(tuple(d["image_line_span"])
-                         if d.get("image_line_span") is not None else None))
+                         if d.get("image_line_span") is not None else None),
+        # A-32. `.get` for the same reason again. A journal from before 2.4.0
+        # cannot be replayed anyway (the contract version is in the resume
+        # key), but a missing key must still not be a KeyError.
+        tables=tuple(_table_from_jsonable(t) for t in d.get("tables", ())))
+
+
+def _table_from_jsonable(d: dict) -> TableRecord:
+    return TableRecord(
+        number=d["number"], kind=d["kind"], name=d["name"], header_line=d["header_line"],
+        cells=tuple(TableCell(c["row"], c["col"], c["value"]) for c in d["cells"]))
 
 
 def _doc_from_jsonable(d: dict) -> DocumentRecord:

@@ -30,6 +30,7 @@ from dociq.emit.paths import OutputLayout, write_text_deterministic
 __all__ = [
     "page_marker",
     "render_document",
+    "table_pointer",
     "CleanTextResult",
     "write_clean_text",
     "write_sources_json",
@@ -48,18 +49,41 @@ def page_marker(page_no: int, bates: str | None = None) -> str:
     return f"{MARKER_PREFIX}{page_no}{stamp}{MARKER_SUFFIX}"
 
 
-def render_document(doc: DocumentRecord) -> str:
+def table_pointer(header: str, tables_rel: str) -> str:
+    """``[table 2] [cells: tables/LI-00001.csv]`` — the line a table's header
+    becomes in the clean text (A-32, D-83). Rendered here, like page markers,
+    because only the emit layer knows the Doc ID the CSV is named for."""
+    return f"{header} [cells: {tables_rel}]"
+
+
+def render_document(doc: DocumentRecord, tables_rel: str | None = None) -> str:
     """Render one document's kept pages to its clean-text body.
 
     A kept page with no text still gets its marker: ``PageKind.EMPTY`` pages are
     pages (Principle 1), and dropping the marker would silently renumber the
     reader's mental model of the document.
+
+    ``tables_rel`` is the document's table CSV path; with it, each table's
+    header line also names the CSV (A-32). Only the header line changes: the
+    table's rows, and every other line, are the page text exactly.
     """
     blocks: list[str] = []
     for page in doc.pages:
         if page.disposition is Disposition.DROP:
             continue
-        body = page.text.strip("\n")
+        text = page.text
+        if page.tables and tables_rel is not None:
+            lines = text.split("\n")
+            for t in page.tables:
+                # validate() guarantees this line IS the header; checked again
+                # because a pointer on source text would misquote the record.
+                if lines[t.header_line] != t.header:
+                    raise ContractViolation(
+                        f"{doc.rel_path} page {page.page_no}: table {t.number}'s "
+                        "header line does not hold its header")
+                lines[t.header_line] = table_pointer(t.header, tables_rel)
+            text = "\n".join(lines)
+        body = text.strip("\n")
         blocks.append(page_marker(page.page_no, page.bates) + ("\n" + body if body else ""))
     return "\n\n".join(blocks) + "\n" if blocks else ""
 
@@ -113,7 +137,10 @@ def write_clean_text(
             )
         seen[doc.doc_id] = doc.rel_path
 
-        body = render_document(doc)
+        has_tables = any(p.tables for p in doc.pages if p.disposition is not Disposition.DROP)
+        rel = (layout.tables_file(doc.doc_id).relative_to(layout.root).as_posix()
+               if has_tables else None)
+        body = render_document(doc, rel)
         if not body:
             empty += 1
         total_chars += len(body)

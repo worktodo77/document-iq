@@ -66,7 +66,9 @@ from ..sections.model import SectionSpan
 from ..sections.resolve import resolve_sections
 from ..sections.tier1_outline import spans_from_outline
 from ..sections.tier3_pageclass import PageSignals, PHOTO_MIN_IMAGE_AREA_SHARE
-from .pagemodel import M_OCR_BLANK, make_page, normalize, synthetic_pages
+from ..contracts import TableRecord
+from .pagemodel import (M_OCR_BLANK, make_page, normalize, synthetic_pages, table_cells,
+                        table_header_line)
 
 # Tier 1 (§3) — extracted page by page.
 TIER1_EXTENSIONS = {
@@ -1720,13 +1722,23 @@ def _extract_docx(raw: bytes, opt: ExtractOptions) -> tuple[list[PageRecord], li
     try:
         document = docx.Document(io.BytesIO(raw))
         parts = [p.text for p in document.paragraphs]
-        for table in document.tables:
-            for row in table.rows:
-                parts.append("\t".join(cell.text for cell in row.cells))
+        tables: list[TableRecord] = []
+        for number, table in enumerate(document.tables, start=1):
+            # A-32: DocIQ's header line, then the rows exactly as before. The
+            # cells are recorded from the same strings the rows are built from.
+            header = f"[table {number}]"
+            line = table_header_line(parts, header)
+            parts.append(header)
+            rows: list[tuple[int, list[str]]] = []
+            for row_no, row in enumerate(table.rows, start=1):
+                texts = [cell.text for cell in row.cells]
+                parts.append("\t".join(texts))
+                rows.append((row_no, texts))
+            tables.append(TableRecord(number, "table", "", line, table_cells(rows)))
     except Exception as exc:
         raise ExtractionError(f"Could not read Word document: {exc}") from exc
     note = "DOCX carries no page boundaries; emitted as one synthetic page"
-    return synthetic_pages(["\n".join(parts)], notes=(note,)), [note]
+    return synthetic_pages(["\n".join(parts)], notes=(note,), tables=[tuple(tables)]), [note]
 
 
 def _xlsx_cell(v) -> str:
@@ -1761,13 +1773,18 @@ def _extract_xlsx(raw: bytes, opt: ExtractOptions) -> tuple[list[PageRecord], li
         raise ExtractionError(f"Could not read Excel workbook: {exc}") from exc
 
     blocks: list[str] = []
+    sheet_tables: list[tuple[TableRecord, ...]] = []
     notes: list[str] = []
     rows_emitted = 0
     truncated = False
     try:
         for ws in wb.worksheets:
             parts = [f"[sheet: {ws.title}]"]
-            for row in ws.iter_rows(values_only=True):
+            kept: list[tuple[int, list[str]]] = []
+            # From A1 explicitly (A-32): the row and column counted here are the
+            # cell's real Excel address, whatever openpyxl's default start is.
+            for row_no, row in enumerate(
+                    ws.iter_rows(min_row=1, min_col=1, values_only=True), start=1):
                 if rows_emitted >= _XLSX_MAX_ROWS:
                     truncated = True
                     break
@@ -1775,10 +1792,13 @@ def _extract_xlsx(raw: bytes, opt: ExtractOptions) -> tuple[list[PageRecord], li
                 if not any(cells):
                     continue
                 parts.append("\t".join(cells))
+                kept.append((row_no, cells))
                 rows_emitted += 1
             if truncated:
                 parts.append(f"[... workbook truncated at {_XLSX_MAX_ROWS} rows]")
             blocks.append("\n".join(parts))
+            sheet_tables.append((TableRecord(len(blocks), "sheet", normalize(ws.title), 0,
+                                             table_cells(kept)),))
             if truncated:
                 break
     finally:
@@ -1790,7 +1810,7 @@ def _extract_xlsx(raw: bytes, opt: ExtractOptions) -> tuple[list[PageRecord], li
         notes.append(f"workbook truncated at {_XLSX_MAX_ROWS} rows; "
                      "later sheets were not read")
     notes.append("XLSX has no page boundaries; one synthetic page per worksheet")
-    return synthetic_pages(blocks, notes=(notes[-1],)), notes
+    return synthetic_pages(blocks, notes=(notes[-1],), tables=sheet_tables), notes
 
 
 def _extract_xls(raw: bytes, opt: ExtractOptions) -> tuple[list[PageRecord], list[str]]:
@@ -1804,11 +1824,13 @@ def _extract_xls(raw: bytes, opt: ExtractOptions) -> tuple[list[PageRecord], lis
     except Exception as exc:
         raise ExtractionError(f"Could not read legacy Excel workbook: {exc}") from exc
     blocks: list[str] = []
+    sheet_tables: list[tuple[TableRecord, ...]] = []
     rows_emitted = 0
     truncated = False
     notes: list[str] = []
     for sheet in book.sheets():
         parts = [f"[sheet: {sheet.name}]"]
+        kept: list[tuple[int, list[str]]] = []
         for r in range(sheet.nrows):
             if rows_emitted >= _XLSX_MAX_ROWS:
                 truncated = True
@@ -1817,15 +1839,18 @@ def _extract_xls(raw: bytes, opt: ExtractOptions) -> tuple[list[PageRecord], lis
             if not any(c.strip() for c in cells):
                 continue
             parts.append("\t".join(cells))
+            kept.append((r + 1, cells))  # xlrd counts from 0; Excel from 1
             rows_emitted += 1
         if truncated:
             parts.append(f"[... workbook truncated at {_XLSX_MAX_ROWS} rows]")
         blocks.append("\n".join(parts))
+        sheet_tables.append((TableRecord(len(blocks), "sheet", normalize(sheet.name), 0,
+                                         table_cells(kept)),))
         if truncated:
             notes.append(f"workbook truncated at {_XLSX_MAX_ROWS} rows")
             break
     notes.append("XLS has no page boundaries; one synthetic page per worksheet")
-    return synthetic_pages(blocks, notes=(notes[-1],)), notes
+    return synthetic_pages(blocks, notes=(notes[-1],), tables=sheet_tables), notes
 
 
 def _extract_csv(raw: bytes, opt: ExtractOptions) -> tuple[list[PageRecord], list[str]]:
@@ -1873,30 +1898,36 @@ def _extract_csv(raw: bytes, opt: ExtractOptions) -> tuple[list[PageRecord], lis
             return False
         return not any(re.fullmatch(r"\d+(\.\d+)?", c.strip()) for c in row)
 
-    parts: list[str] = []
+    # A-32: the whole file is one table, headed like every other table.
+    parts: list[str] = ["[table 1]"]
+    kept: list[tuple[int, list[str]]] = []
     rows_emitted = 0
     truncated = False
     first = True
     try:
-        for row in csv.reader(text.splitlines(), delimiter=delim):
+        for row_no, row in enumerate(csv.reader(text.splitlines(), delimiter=delim), start=1):
             if rows_emitted >= _CSV_MAX_ROWS:
                 truncated = True
                 break
             if first:
                 first = False
                 if _looks_like_header(row):
-                    parts.append("[header: " + " | ".join(c.strip() for c in row) + "]")
+                    stripped = [c.strip() for c in row]
+                    parts.append("[header: " + " | ".join(stripped) + "]")
+                    kept.append((row_no, stripped))
                     continue
             if not any(c.strip() for c in row):
                 continue
             parts.append("\t".join(row))
+            kept.append((row_no, list(row)))
             rows_emitted += 1
     except Exception as exc:
         raise ExtractionError(f"Could not read CSV: {exc}") from exc
     if truncated:
         parts.append(f"[... CSV truncated at {_CSV_MAX_ROWS} rows]")
         notes.append(f"CSV truncated at {_CSV_MAX_ROWS} rows")
-    return synthetic_pages(["\n".join(parts)], notes=(notes[0],)), notes
+    table = TableRecord(1, "table", "", 0, table_cells(kept))
+    return synthetic_pages(["\n".join(parts)], notes=(notes[0],), tables=[(table,)]), notes
 
 
 def _extract_pptx(raw: bytes, opt: ExtractOptions) -> tuple[list[PageRecord], list[str]]:
@@ -1915,9 +1946,12 @@ def _extract_pptx(raw: bytes, opt: ExtractOptions) -> tuple[list[PageRecord], li
         raise ExtractionError(f"Could not read PowerPoint file: {exc}") from exc
 
     blocks: list[str] = []
+    slide_tables: list[tuple[TableRecord, ...]] = []
+    n_tables = 0
     notes_failures: list[str] = []
     for slide in prs.slides:
         parts: list[str] = []
+        on_slide: list[TableRecord] = []
         for shape in slide.shapes:
             if shape.has_text_frame:
                 for para in shape.text_frame.paragraphs:
@@ -1925,10 +1959,18 @@ def _extract_pptx(raw: bytes, opt: ExtractOptions) -> tuple[list[PageRecord], li
                     if line:
                         parts.append(line)
             if shape.has_table:
-                for row in shape.table.rows:
+                # A-32: numbered through the whole deck, headed where it sits.
+                n_tables += 1
+                header = f"[table {n_tables}]"
+                at = table_header_line(parts, header)
+                parts.append(header)
+                rows: list[tuple[int, list[str]]] = []
+                for row_no, row in enumerate(shape.table.rows, start=1):
                     cells = [cell.text.strip() for cell in row.cells]
                     if any(cells):
                         parts.append("\t".join(cells))
+                        rows.append((row_no, cells))
+                on_slide.append(TableRecord(n_tables, "table", "", at, table_cells(rows)))
         # has_notes_slide FIRST: python-pptx's notes_slide property *creates* a
         # notes slide when none exists. Reading it unguarded manufactures parts
         # the source file never had, on every slide of every deck —
@@ -1947,13 +1989,14 @@ def _extract_pptx(raw: bytes, opt: ExtractOptions) -> tuple[list[PageRecord], li
             # differed from the source. Counted per slide and disclosed once.
             notes_failures.append(f"slide {len(blocks) + 1}: {exc}"[:120])
         blocks.append("\n".join(parts))
+        slide_tables.append(tuple(on_slide))
     note = "PPTX slides are emitted as synthetic pages, one per slide"
     out_notes = [note]
     if notes_failures:
         out_notes.append(
             f"{M_SLIDE_NOTES} on {len(notes_failures)} slide(s); their speaker "
             f"notes are absent from this document ({notes_failures[0]})")
-    return synthetic_pages(blocks, notes=(note,)), out_notes
+    return synthetic_pages(blocks, notes=(note,), tables=slide_tables), out_notes
 
 
 _RE_HTML_TAG = re.compile(r"<[^>]+>")

@@ -17,7 +17,7 @@ from __future__ import annotations
 import re
 import unicodedata
 
-from ..contracts import PageKind, PageRecord
+from ..contracts import PageKind, PageRecord, TableCell, TableRecord
 
 # U+200B..U+200D (ZWSP/ZWNJ/ZWJ) and U+FEFF (BOM as it appears mid-stream).
 # Removed BEFORE NFC: removing a joiner can bring two characters into contact
@@ -87,6 +87,7 @@ def make_page(
     conf_threshold: float = 0.85,
     notes: tuple[str, ...] = (),
     image_line_span: tuple[int, int] | None = None,
+    tables: tuple[TableRecord, ...] = (),
 ) -> PageRecord:
     """Build one validated page record.
 
@@ -147,13 +148,44 @@ def make_page(
         ocr_low_conf_lines=n_low,
         notes=notes + extra,
         image_line_span=span,
+        # A table with no value has nothing to cite, and a pointer to it would
+        # send the reader to a CSV with none of its rows. Its header and rows
+        # stay in the text either way.
+        tables=tuple(t for t in tables if t.cells),
     )
     page.validate()
     return page
 
 
+def table_header_line(parts_before: list[str], header: str) -> int:
+    """The 0-based line a table's header will occupy in the NORMALIZED page text,
+    when the page is ``"\n".join(parts_before + [header, ...])`` (A-32).
+
+    Counted by normalizing the text up to and including the header. That equals
+    the header's line in the normalized whole page: the header is never blank,
+    so no blank run can collapse across it, and normalization does nothing else
+    that reaches across a line boundary. :meth:`PageRecord.validate` checks the
+    result against the page text anyway, so an error here fails loudly.
+    """
+    head = "\n".join(parts_before) + "\n" + header if parts_before else header
+    return len(normalize(head).split("\n")) - 1
+
+
+def table_cells(rows: list[tuple[int, list[str]]]) -> tuple[TableCell, ...]:
+    """``[(row number, [cell text, ...]), ...]`` -> the non-empty cells, each
+    normalized as page text is, columns numbered from 1."""
+    out: list[TableCell] = []
+    for row_no, cells in rows:
+        for col_no, raw in enumerate(cells, start=1):
+            value = normalize(raw)
+            if value:
+                out.append(TableCell(row_no, col_no, value))
+    return tuple(out)
+
+
 def synthetic_pages(
-    blocks: list[str], *, notes: tuple[str, ...] = ()
+    blocks: list[str], *, notes: tuple[str, ...] = (),
+    tables: list[tuple[TableRecord, ...]] | None = None,
 ) -> list[PageRecord]:
     """Build SYNTHETIC pages from a format with no physical pagination.
 
@@ -169,7 +201,10 @@ def synthetic_pages(
     """
     if not blocks:
         blocks = [""]
+    per_page = tables if tables is not None else [()] * len(blocks)
+    if len(per_page) != len(blocks):
+        raise ValueError("tables must have one entry per block")
     return [
-        make_page(i, b, PageKind.SYNTHETIC, notes=notes)
-        for i, b in enumerate(blocks, 1)
+        make_page(i, b, PageKind.SYNTHETIC, notes=notes, tables=t)
+        for i, (b, t) in enumerate(zip(blocks, per_page), 1)
     ]

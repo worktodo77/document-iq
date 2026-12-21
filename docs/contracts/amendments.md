@@ -1861,3 +1861,34 @@ three readers now take bytes rather than paths. `ImageRef` carries the parent's 
 position and the member's hash, so `load` re-opens the same member. One expanded parent is kept at a
 time. An Outlook `.msg` is expanded in the walker's own scratch folder (`<output>/.dociq/scratch`,
 §10), which `Collection` carries to `load`.
+
+## A-32 — a figure in a table can be quoted but not cited by its cell
+
+**Raised by:** Alex's rulings D-83 ("TXT + cell-addressed tables") and D-91 (the CSVs are listed in a
+separate `tables.json`), both 2026-12-20.
+**Status:** RAISED on `build/tables-1`.
+
+A worksheet's or a Word, PowerPoint or CSV table's values reach the clean text as tab-separated rows, so
+a quote matches, but a reader cannot say which cell a figure came from: the row text carries no column,
+and blank rows are skipped, so line position is not row position either. `PageRecord` gains `tables`, a
+tuple of `TableRecord`, each holding its non-empty cells with their row and column, normalized exactly as
+page text is. The extractor that writes a table's rows records its cells from the same strings at the same
+time. Worksheets use the sheet's real Excel address (openpyxl is read from A1 explicitly; xlrd's 0-based
+rows are converted); other tables use `R<row>C<col>`, numbered within the table. A Word merged cell
+repeats its text in each cell it spans, as python-docx reports it and as the TXT row already shows it.
+
+Each table now has a header line in the page text: `[sheet: <name>]` (unchanged) or `[table <n>]` (new,
+for Word, PowerPoint and CSV). `TableRecord.header_line` names that line, and `PageRecord.validate`
+refuses a record whose line does not hold the header. The clean text renders the header as
+`[table 2] [cells: tables/<Doc ID>.csv]`; the rows below it, and every other line, are the page text
+exactly. `tables/<Doc ID>.csv` has one row per value (Doc ID, Page, Table, Kind, Name, Row, Column, Cell,
+Value) and `tables.json` maps each Doc ID with a table to its CSV. Both are inside the byte-identical claim
+(`DETERMINISTIC_PATTERNS`). `sources.json` is unchanged (D-91). A table with no value is not recorded.
+Tables on a dropped page are not written. A resumed run reads them back from the journal.
+
+`CONTRACT_VERSION` moves 2.3.0 → **2.4.0** (additive, defaulted). Out of scope and disclosed: tables
+inside PDFs (no table detection exists; their text is unchanged), and Word's existing order, in which all
+tables follow all paragraphs rather than sitting where they appear in the document (a pre-existing
+finding, not changed here). The xlsx/xls row cap and the CSV row cap apply to the cells as they do to the
+text.
+

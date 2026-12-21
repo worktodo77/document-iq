@@ -25,7 +25,7 @@ import unicodedata
 from dataclasses import dataclass, field, replace
 from typing import Iterable, Mapping, Sequence
 
-CONTRACT_VERSION = "2.3.0"
+CONTRACT_VERSION = "2.4.0"
 """Frozen 2026-07-30 at 1.0.0. Bumped only by the amendment procedure.
 
 1.1.0 — amendments A-01 and A-02, raised by Track C under the stop-the-line
@@ -285,6 +285,16 @@ returned as the page's locator. Placement fixed the eviction. Only knowing which
 lines came from an image keeps an embedded exhibit's stamp from ever becoming
 this page's locator, and D-49 rules that it never may.
 
+2.4.0 — amendment A-32, from Alex's rulings D-83 and D-91 of 2026-12-20:
+:class:`PageRecord` gains ``tables``, a tuple of :class:`TableRecord`, empty by
+default, so MINOR. A table's rows stay in the page text exactly as before, and
+the extractor that wrote them records the same table's cells at the same time,
+each with its row and column (a worksheet's real Excel address). The clean text
+then points from the table to ``tables/<doc_id>.csv``, where every value can be
+cited by cell. Recorded on the page rather than beside it, so a page an approved
+omission drops takes its tables with it, and a resumed run gets them back from
+the journal like any other page field.
+
 1.9.0 — amendment A-19, extended, from Codex review r2's finding B-2. :class:`OmissionSnapshot`
 gains ``matter_root`` and :func:`matter_key` is added.
 
@@ -482,6 +492,89 @@ class IdRegime(str, enum.Enum):
 
 
 # ---------------------------------------------------------------------------
+# Tables (A-32, D-83)
+# ---------------------------------------------------------------------------
+
+TABLE_KINDS = ("sheet", "table")
+
+
+def column_letters(col: int) -> str:
+    """``1 -> "A"``, ``27 -> "AA"``: a worksheet column as Excel names it."""
+    if col < 1:
+        raise ContractViolation(f"column must be 1-based, got {col}")
+    out = ""
+    while col:
+        col, rem = divmod(col - 1, 26)
+        out = chr(65 + rem) + out
+    return out
+
+
+@dataclass(frozen=True, slots=True)
+class TableCell:
+    """One non-empty value of a table, at its position."""
+
+    row: int
+    """1-based. On a worksheet, the sheet's own row number; otherwise the row
+    within the table."""
+    col: int
+    """1-based, counted the same way as :attr:`row`."""
+    value: str
+    """The cell's text, normalized exactly as page text is, so a quote matched
+    against the clean text matches here too."""
+
+
+@dataclass(frozen=True, slots=True)
+class TableRecord:
+    """A table or worksheet on a page, cell by cell (A-32, D-83)."""
+
+    number: int
+    """1-based, unique within the document, in reading order."""
+    kind: str
+    """``sheet`` (a worksheet: addresses are Excel's, e.g. ``B7``) or ``table``
+    (a Word, PowerPoint or CSV table: addresses are ``R3C2``)."""
+    name: str
+    """The worksheet's name, normalized; empty for an unnamed table."""
+    header_line: int
+    """0-based index of DocIQ's header line for this table in the page's text:
+    ``[sheet: <name>]`` or ``[table <number>]``. The clean text renders its
+    pointer to the CSV on that line, and :meth:`PageRecord.validate` checks the
+    line really is this header, so the pointer can never land on source text."""
+    cells: tuple[TableCell, ...] = ()
+
+    @property
+    def header(self) -> str:
+        return f"[sheet: {self.name}]" if self.kind == "sheet" else f"[table {self.number}]"
+
+    def address(self, cell: TableCell) -> str:
+        if self.kind == "sheet":
+            return f"{column_letters(cell.col)}{cell.row}"
+        return f"R{cell.row}C{cell.col}"
+
+    def validate(self) -> None:
+        if self.number < 1:
+            raise ContractViolation(f"table number must be 1-based, got {self.number}")
+        if self.kind not in TABLE_KINDS:
+            raise ContractViolation(f"table {self.number}: kind {self.kind!r} not in {TABLE_KINDS}")
+        if self.kind == "table" and self.name:
+            raise ContractViolation(f"table {self.number}: only a worksheet carries a name")
+        if self.header_line < 0:
+            raise ContractViolation(f"table {self.number}: header_line must be >= 0")
+        seen: set[tuple[int, int]] = set()
+        for c in self.cells:
+            if c.row < 1 or c.col < 1:
+                raise ContractViolation(
+                    f"table {self.number}: cell ({c.row}, {c.col}) is not 1-based")
+            if not c.value:
+                raise ContractViolation(
+                    f"table {self.number}: empty cell at ({c.row}, {c.col}); only "
+                    "values are recorded")
+            if (c.row, c.col) in seen:
+                raise ContractViolation(
+                    f"table {self.number}: two values at ({c.row}, {c.col})")
+            seen.add((c.row, c.col))
+
+
+# ---------------------------------------------------------------------------
 # The per-page record — the core of the freeze
 # ---------------------------------------------------------------------------
 
@@ -582,6 +675,11 @@ class PageRecord:
     ``zone_only`` cuts every page down to its zone -- and it carries a MIXED
     page's image lines along and re-points the span at them, rather than leaving
     this one pointing into text the reduced page no longer holds (D-49)."""
+
+    tables: tuple[TableRecord, ...] = ()
+    """The tables and worksheets on this page, cell by cell (amendment A-32,
+    D-83). Their rows are also in :attr:`text`, unchanged; this is the same
+    content with each value's position kept."""
 
     def evolve(self, **changes: object) -> "PageRecord":
         """Return a copy with fields replaced. The only sanctioned way for a
@@ -706,6 +804,15 @@ class PageRecord:
                 "the document's own outline placed the page or a page-class "
                 "rule matched it"
             )
+        if self.tables:
+            lines = self.text.split("\n")
+            for t in self.tables:
+                t.validate()
+                if t.header_line >= len(lines) or lines[t.header_line] != t.header:
+                    raise ContractViolation(
+                        f"page {self.page_no}: table {t.number}'s header_line "
+                        f"{t.header_line} does not hold {t.header!r}; its pointer "
+                        "would land on other text")
 
 
 # ---------------------------------------------------------------------------
@@ -801,6 +908,11 @@ class DocumentRecord:
                 f"{self.rel_path}: container child without a container_order — "
                 "child ID assignment would be nondeterministic"
             )
+        numbers = [t.number for p in self.pages for t in p.tables]
+        if len(numbers) != len(set(numbers)):
+            raise ContractViolation(
+                f"{self.rel_path}: a table number is used twice; each table is "
+                "cited by its number within the document")
 
 
 # ---------------------------------------------------------------------------
@@ -1593,6 +1705,10 @@ __all__ = [
     "TerminalStatus",
     "IdRegime",
     "PageRecord",
+    "TABLE_KINDS",
+    "TableCell",
+    "TableRecord",
+    "column_letters",
     "DocumentRecord",
     "TokenEstimate",
     "ReconciliationRow",

@@ -168,6 +168,14 @@ class OutputLayout:
     def clean_text_file(self, doc_id: str) -> Path:
         return self.clean_text / f"{safe_component(doc_id)}.txt"
 
+    @property
+    def tables(self) -> Path:
+        """A-32: one CSV per document with a table, cell by cell (D-83)."""
+        return self.root / "tables"
+
+    def tables_file(self, doc_id: str) -> Path:
+        return self.tables / f"{safe_component(doc_id)}.csv"
+
     def ensure(self) -> "OutputLayout":
         self.root.mkdir(parents=True, exist_ok=True)
         self.clean_text.mkdir(parents=True, exist_ok=True)

@@ -451,13 +451,15 @@ def zone_only(doc: DocumentRecord) -> DocumentRecord:
     pages = []
     for p in doc.pages:
         zone_lines = [line for _, line in z.slice_lines(p.locator_text)]
+        # tables=() (A-32): a table's header_line counts lines of the FULL text,
+        # which this cut no longer holds, and the harness measures Bates only.
         if p.image_line_span is None:
-            pages.append(p.evolve(text="\n".join(zone_lines)))
+            pages.append(p.evolve(text="\n".join(zone_lines), tables=()))
             continue
         start, count = p.image_line_span
         image_lines = p.text.split("\n")[start:start + count]
         pages.append(p.evolve(text="\n".join(zone_lines + image_lines),
-                              image_line_span=(len(zone_lines), count)))
+                              image_line_span=(len(zone_lines), count), tables=()))
     return replace(doc, pages=tuple(pages))
 
 
