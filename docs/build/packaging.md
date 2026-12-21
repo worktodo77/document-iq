@@ -92,16 +92,26 @@ install` above, and it should be run once so this note can be deleted.**
   build reported models present, `ocr_available() == True`, and returned every
   scanned page EMPTY — the defect that made `--selftest`-on-the-artifact worth
   building.
+- **The picture-description model (D-89).** `build.py` first copies
+  Moondream2 out of the build machine's Hugging Face cache into
+  `build_out/vision_model`: revision 2025-01-09 (the model, 3.85 GB of
+  weights) and revision 2024-08-26 (the one `tokenizer.json` the model's own
+  code asks for). Nothing is downloaded. The build stops unless the weights
+  hash to the SHA-256 pinned in `dociq.images.describe`, and the spec stops
+  unless the staged copy exists. The installed app loads from
+  `models/vision` inside its own folder. torch, transformers and pyvips are
+  bundled for it; pyvips's native library comes from `pyvips-binary`.
 
 ## Verifying the artifact
 
-Three checks, run automatically by `build.py`, and all three runnable by hand —
+Four checks, run automatically by `build.py`, and all three runnable by hand —
 including by a client's IT reviewer, which is what §10's "must be verifiable"
 clause asks for:
 
 ```
 DocumentIQ\DocumentIQ-cli.exe --version          # models found, cold start
 DocumentIQ\DocumentIQ-cli.exe --offline-probe    # ZERO outbound attempts
+DocumentIQ\DocumentIQ-cli.exe --describe-probe   # the shipped picture model, offline
 DocumentIQ\DocumentIQ-cli.exe --selftest         # the full end-to-end gate
 DocumentIQ\DocumentIQ-cli.exe --diagnose         # why the bundle differs from a checkout
 DocumentIQ\DocumentIQ.exe                        # the application itself

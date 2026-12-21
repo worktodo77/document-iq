@@ -29,6 +29,7 @@ from __future__ import annotations
 
 import hashlib
 import os
+import sys
 import statistics
 import time
 from collections.abc import Callable, Iterable
@@ -114,12 +115,44 @@ def gpu_available() -> bool:
         return False
 
 
-def _weights_dir() -> Path:
+PINNED_WEIGHTS_SHA256 = "23e2e6498a058d12832e119dc97a1d2f14936b4ccf77b8492bc0fefba49ea8bb"
+"""SHA-256 of ``model.safetensors`` at revision 2025-01-09 (D-85, D-89). The
+loader refuses any other weights, so a description's label always names the
+weights that wrote it, and a damaged installer copy is caught, not used."""
+
+BUNDLED_MODEL_SUBDIR = ("models", "vision")
+"""Where the installer puts the staged hub cache, under the frozen bundle (D-89)."""
+
+
+def model_cache_dir() -> str | None:
+    """The hub cache to load from: the operator's override, else the copy shipped
+    in the installer, else None (the user's own hub cache, a development checkout)."""
     env = os.environ.get("DOCIQ_VISION_MODEL_DIR")
+    if env:
+        return env
+    bundle = getattr(sys, "_MEIPASS", None)
+    if bundle:
+        shipped = Path(bundle).joinpath(*BUNDLED_MODEL_SUBDIR)
+        if shipped.is_dir():
+            return str(shipped)
+    return None
+
+
+def _weights_dir() -> Path:
+    env = model_cache_dir()
     if env:
         if not Path(env).is_dir():
             raise VisionUnavailable(f"DOCIQ_VISION_MODEL_DIR names no folder: {env}")
+        # Every hub client in the process, the tokenizer's included, reads here.
         os.environ["HF_HUB_CACHE"] = env
+        os.environ["HUGGINGFACE_HUB_CACHE"] = env
+        try:
+            import huggingface_hub.constants as hub_constants
+
+            hub_constants.HF_HUB_CACHE = env
+            hub_constants.HUGGINGFACE_HUB_CACHE = env
+        except Exception:
+            pass
     try:
         from huggingface_hub import snapshot_download
 
@@ -169,13 +202,18 @@ class _Moondream:
             raise VisionUnavailable(f"the vision libraries are not installed ({exc})") from exc
         folder = _weights_dir()
         self.weights_sha256 = _hash_weights(folder)
+        if self.weights_sha256 != PINNED_WEIGHTS_SHA256:
+            raise VisionUnavailable(
+                "the model weights on this machine are not the pinned ones "
+                f"(SHA-256 {self.weights_sha256[:12]}..., expected "
+                f"{PINNED_WEIGHTS_SHA256[:12]}...)")
         self.model = f"{MODEL_ID}@{MODEL_REVISION}"
         self.device = device
         dtype = torch.float16 if device == "cuda" else torch.float32
         try:
             self._m = AutoModelForCausalLM.from_pretrained(
                 MODEL_ID, revision=MODEL_REVISION, trust_remote_code=True,
-                local_files_only=True, cache_dir=os.environ.get("DOCIQ_VISION_MODEL_DIR") or None,
+                local_files_only=True, cache_dir=model_cache_dir(),
                 torch_dtype=dtype, device_map={"": device}).eval()
         except Exception as exc:
             raise VisionUnavailable(f"the model would not load ({type(exc).__name__}: {exc})"[:300]) from exc

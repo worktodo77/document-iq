@@ -143,16 +143,55 @@ _PYSIDE6_UNUSED = [
 excludes = _PYSIDE6_UNUSED + [
     # Other GUI toolkits. PyQt5/6 and PySide2 would each drag a second Qt in.
     "tkinter", "PyQt5", "PyQt6", "PySide2",
-    # Scientific stack DocIQ does not use; numpy is used and stays.
-    "matplotlib", "pandas", "scipy", "IPython", "notebook", "sympy",
+    # Scientific stack DocIQ does not use; numpy is used and stays. sympy is
+    # NOT excluded since D-89: torch imports it unconditionally
+    # (torch.fx.experimental.symbolic_shapes), and excluding it made the
+    # shipped picture model fail to load in --describe-probe.
+    "matplotlib", "pandas", "scipy", "IPython", "notebook",
     # Test and build tooling has no business in a client deliverable.
-    "pytest", "_pytest", "setuptools", "pip", "distutils",
+    # "distutils" was excluded here too until D-89: torch's import graph reaches
+    # setuptools, whose PyInstaller pre-hook aliases its vendored distutils to
+    # the name "distutils", and PyInstaller refuses to alias onto an excluded
+    # module, so the build stopped. It is left to the graph; nothing in DocIQ
+    # calls it.
+    "pytest", "_pytest", "setuptools", "pip",
 ]
+
+# D-89: the picture-description model ships INSIDE the installer. The build
+# driver stages a minimal, hash-checked hub cache (packaging/vision_bundle.py)
+# and names it here; a spec run without it is refused rather than producing an
+# installer whose pictures silently go undescribed on every other machine.
+import os as _os  # noqa: E402
+
+from PyInstaller.utils.hooks import collect_all  # noqa: E402
+
+_vision = Path(_os.environ.get("DOCIQ_VISION_BUNDLE", ""))
+if not _vision.is_dir() or not any(_vision.rglob("model.safetensors")):
+    raise SystemExit(
+        "DOCIQ_VISION_BUNDLE does not name a staged vision model; build with "
+        "packaging/build.py, which stages it (D-89)")
+datas += [(str(p), str(Path("models", "vision", p.parent.relative_to(_vision))))
+          for p in _vision.rglob("*") if p.is_file()]
+
+# The model's own code (loaded by transformers from the bundle at run time, so
+# invisible to the module graph) imports these. pyvips loads its native library
+# through cffi from pyvips-binary, which only collect_all brings along.
+_vision_hidden = ["torch", "transformers", "accelerate", "einops", "tokenizers",
+                  "safetensors", "huggingface_hub", "pyvips", "_libvips", "urllib3"]
+_vision_binaries = []
+for _pkg in ("pyvips", "_libvips", "einops", "tokenizers", "safetensors"):
+    try:
+        _d, _b, _h = collect_all(_pkg)
+    except Exception:
+        continue
+    datas += _d
+    _vision_binaries += _b
+    _vision_hidden += _h
 
 a = Analysis(
     [str(SPEC_DIR / "dociq_launcher.py")],
     pathex=[str(SRC), str(FIXTURES), str(RAPIDOCR_DIR)],
-    binaries=[],
+    binaries=_vision_binaries,
     datas=datas,
     hiddenimports=[
         # Reached only through the launcher's argument routing, so the module
@@ -171,6 +210,7 @@ a = Analysis(
         # explicitly. A module graph cannot see through a guarded import.
         "xlrd", "extract_msg", "pptx", "docx", "openpyxl", "reportlab", "yaml",
         "pypdf", "fitz", "cv2", "PIL.Image", "PIL.ExifTags",
+        *_vision_hidden,
     ],
     hookspath=[],
     hooksconfig={},

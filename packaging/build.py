@@ -50,6 +50,9 @@ DIST = REPO / "build_out" / "dist"
 WORK = REPO / "build_out" / "work"
 APP_DIR = DIST / "DocumentIQ"
 
+VISION_STAGE = REPO / "build_out" / "vision_model"
+"""The staged picture-description model (D-89), read by the spec through
+``DOCIQ_VISION_BUNDLE``. Staged from this machine's hub cache, never downloaded."""
 GUI_EXE = APP_DIR / "DocumentIQ.exe"
 CLI_EXE = APP_DIR / "DocumentIQ-cli.exe"
 
@@ -73,6 +76,19 @@ def _dir_size(p: Path) -> int:
     return sum(f.stat().st_size for f in p.rglob("*") if f.is_file())
 
 
+def stage_vision() -> None:
+    """D-89: the model ships inside the installer, checked against the pin."""
+    sys.path.insert(0, str(REPO / "packaging"))
+    sys.path.insert(0, str(REPO / "src"))
+    import vision_bundle
+    from dociq.images.describe import PINNED_WEIGHTS_SHA256
+
+    t0 = time.perf_counter()
+    vision_bundle.stage(VISION_STAGE, pinned_sha256=PINNED_WEIGHTS_SHA256)
+    print(f"  vision model staged and hash-checked: {_human(_dir_size(VISION_STAGE))} "
+          f"in {time.perf_counter() - t0:.1f} s")
+
+
 def run_pyinstaller(pyinstaller_path: str | None) -> None:
     env = dict(os.environ)
     if pyinstaller_path:
@@ -82,6 +98,7 @@ def run_pyinstaller(pyinstaller_path: str | None) -> None:
         # exists so a build is possible before that authorization lands.
         env["PYTHONPATH"] = (pyinstaller_path + os.pathsep
                              + env.get("PYTHONPATH", "")).rstrip(os.pathsep)
+    env["DOCIQ_VISION_BUNDLE"] = str(VISION_STAGE)
     cmd = [sys.executable, "-m", "PyInstaller", str(SPEC),
            "--distpath", str(DIST), "--workpath", str(WORK),
            "--noconfirm", "--clean", "--log-level", "WARN"]
@@ -114,7 +131,7 @@ def verify(app_dir: Path) -> list[str]:
     if findings:
         return findings
 
-    print(f"\n  [1/3] DocumentIQ-cli.exe --version x{COLD_START_RUNS} "
+    print(f"\n  [1/4] DocumentIQ-cli.exe --version x{COLD_START_RUNS} "
           "(cold-start measurement)")
     walls: list[float] = []
     for i in range(COLD_START_RUNS):
@@ -147,7 +164,7 @@ def verify(app_dir: Path) -> list[str]:
               f"min {rest[0]:.3f} s / median {rest[len(rest) // 2]:.3f} s / "
               f"max {rest[-1]:.3f} s")
 
-    print("  [2/3] DocumentIQ-cli.exe --offline-probe")
+    print("  [2/4] DocumentIQ-cli.exe --offline-probe")
     p = subprocess.run([str(CLI_EXE), "--offline-probe"], capture_output=True,
                        text=True, timeout=3600)
     print("".join(f"        {ln}\n" for ln in (p.stdout or "").splitlines()))
@@ -155,7 +172,21 @@ def verify(app_dir: Path) -> list[str]:
         findings.append(f"--offline-probe exited {p.returncode}: "
                         f"{(p.stderr or p.stdout)[-1500:]}")
 
-    print(f"  [3/3] DocumentIQ.exe launches and stays up "
+    print("  [3/4] DocumentIQ-cli.exe --describe-probe")
+    p = subprocess.run([str(CLI_EXE), "--describe-probe"], capture_output=True,
+                       text=True, timeout=3600,
+                       # The installed app's own copy, not this machine's cache:
+                       # every fallback location points at an empty folder.
+                       env={**{k: v for k, v in os.environ.items()
+                               if k not in ("HF_HUB_CACHE", "HUGGINGFACE_HUB_CACHE",
+                                            "DOCIQ_VISION_MODEL_DIR")},
+                            "HF_HOME": str(WORK / "empty_hf_home")})
+    print("".join(f"        {ln}\n" for ln in (p.stdout or "").splitlines()))
+    if p.returncode != 0:
+        findings.append(f"--describe-probe exited {p.returncode}: "
+                        f"{(p.stderr or p.stdout)[-1500:]}")
+
+    print(f"  [4/4] DocumentIQ.exe launches and stays up "
           f"{GUI_ALIVE_GRACE_S:.0f}s")
     proc = subprocess.Popen([str(GUI_EXE)], stdout=subprocess.DEVNULL,
                             stderr=subprocess.PIPE)
@@ -189,6 +220,7 @@ def main(argv: list[str] | None = None) -> int:
           f"  repo   : {REPO}\n  python : {sys.executable}\n"
           f"  spec   : {SPEC}")
     shutil.rmtree(DIST, ignore_errors=True)
+    stage_vision()
     run_pyinstaller(args.pyinstaller_path)
 
     if not APP_DIR.is_dir():

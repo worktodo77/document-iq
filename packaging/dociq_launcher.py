@@ -220,12 +220,72 @@ def _cmd_determinism_run(argv: list[str]) -> int:
     return 0
 
 
+def _cmd_describe_probe() -> int:
+    """D-89: the SHIPPED picture model loads and describes, with no network.
+
+    Draws a picture, describes it with the model inside this bundle, and does it
+    under the same guard as ``--offline-probe``. Fails if the model is missing,
+    the weights are not the pinned ones, the description is empty, or anything
+    tried to reach the network. It also prints where the weights were read
+    from, so a pass cannot quietly come from the build machine's own cache.
+    """
+    import io
+
+    from PIL import Image, ImageDraw
+
+    from dociq.images import describe as d
+    from dociq.verify import offline
+
+    print("LI Document IQ — picture-description probe")
+    cache = d.model_cache_dir()
+    print(f"  model folder: {cache or '(none: not a bundle and no override)'}")
+    im = Image.new("RGB", (480, 320), "white")
+    ImageDraw.Draw(im).rectangle([60, 60, 420, 260], fill=(200, 30, 30))
+    buf = io.BytesIO()
+    im.save(buf, "PNG")
+    device = "cuda" if d.gpu_available() else "cpu"
+    failures: list[str] = []
+    # Disclosed, not hidden: importing urllib3 (pulled in by transformers)
+    # creates an AF_INET6 socket and binds it to ::1 to learn whether IPv6
+    # works. That is a loopback bind, never a connection, but the guard counts
+    # every socket. It is imported here, before the guard, and said so; any
+    # connection the model load or the description makes is still inside it.
+    import urllib3  # noqa: F401
+
+    print("  imported before the guard: urllib3 (its IPv6 self-check binds ::1, "
+          "loopback only)")
+    t0 = time.perf_counter()
+    text = ""
+    with offline.no_network() as guard:
+        try:
+            m = d.moondream_factory(device)
+            text = m.describe(buf.getvalue())
+            print(f"  model: {m.model}  weights SHA-256 {m.weights_sha256[:16]}...  "
+                  f"device {device}")
+        except d.VisionUnavailable as exc:
+            failures.append(f"the model did not load: {exc}")
+    print(f"  description ({time.perf_counter() - t0:.1f} s incl. load): {text!r}")
+    print(f"  {guard.render()}")
+    if not text.strip() and not failures:
+        failures.append("the model returned an empty description")
+    if not guard.clean:
+        failures.append(f"{len(guard.attempts)} outbound attempt(s)")
+    if failures:
+        print(f"\nDESCRIBE PROBE FAILED — {len(failures)} finding(s)")
+        for f in failures:
+            print(f"  - {f}")
+        return 1
+    print("\nDESCRIBE PROBE PASSED — the shipped model described a picture offline")
+    return 0
+
+
 USAGE = """LI Document IQ (DocIQ)
 
   DocumentIQ.exe                    open the application
   DocumentIQ.exe --version          build, model and cold-start facts
   DocumentIQ.exe --selftest [...]   the full end-to-end gate (exit 0 = pass)
   DocumentIQ.exe --offline-probe    Principle 4: zero outbound attempts
+  DocumentIQ.exe --describe-probe   D-89: the shipped picture model works offline
   DocumentIQ.exe --help             this text
 """
 
@@ -251,6 +311,8 @@ def main(argv: list[str] | None = None) -> int:
         return _cmd_diagnose()
     if args and args[0] == "--offline-probe":
         return _cmd_offline_probe(args[1:])
+    if args and args[0] == "--describe-probe":
+        return _cmd_describe_probe()
     if args and args[0].startswith("--"):
         print(f"unknown option {args[0]!r}\n\n{USAGE}", file=sys.stderr)
         return 2

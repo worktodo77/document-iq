@@ -1828,3 +1828,20 @@ confirmation (A-14): a new screen, `PicturesOnCpuScreen`, shows the pictures lef
 time from this machine's own timings, with "Describe them", "Skip pictures this run" and "Stop this
 run". A stop or a closed window raises `RunAborted` and is never recorded as a skip. This closes A-28's
 open item: an operator run now describes pictures, and asks first when there is no GPU.
+
+## A-30 — the picture model exists only on the machine DocIQ was built on
+
+**Raised by:** Alex's ruling of 2026-12-20, D-89 (the model ships inside the installer).
+**Status:** RAISED on `build/images-1`. Flipped to APPLIED in the commit after the one that lands it.
+
+`packaging/vision_bundle.py` stages a minimal Hugging Face hub cache with the two revisions the model
+needs: 2025-01-09 (every file in the model's snapshot, because its code imports sibling modules) and
+2024-08-26 (the tokenizer its own code requests). It copies them from the build machine's cache and
+refuses unless `model.safetensors` matches `PINNED_WEIGHTS_SHA256`. `build.py` stages before
+PyInstaller runs. The spec refuses to run without the staged copy, puts it at `models/vision`, and
+bundles torch, transformers, tokenizers, einops and pyvips. `describe.model_cache_dir()` resolves an
+operator override, else the bundled copy, else the user's own cache. The loader now refuses any weights
+other than the pinned ones. `DocumentIQ-cli.exe --describe-probe` describes a drawn picture with the
+shipped copy under the network guard, and the build runs it with every Hugging Face fallback folder
+pointed at an empty one. Disclosed in the probe's output: urllib3 is imported before the guard, because
+at import it binds a socket to the loopback address `::1` to test for IPv6.
