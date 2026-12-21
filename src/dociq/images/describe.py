@@ -249,7 +249,7 @@ def describe_all(
     try:
         describer = factory(device)
     except VisionUnavailable as exc:
-        return DescriptionRun(_not_run(source_root, refs, str(exc)),
+        return DescriptionRun(_not_run(source_root, refs, str(exc), collection.scratch_dir),
                               f"Pictures were not described: {exc}.", device=device)
 
     by_hash: dict[str, DescribedImage] = {}
@@ -259,7 +259,7 @@ def describe_all(
     estimate: float | None = None
     for ref in refs:
         try:
-            data, sha = load(source_root, ref)
+            data, sha = load(source_root, ref, scratch_dir=collection.scratch_dir)
         except Exception as exc:
             rows.append(DescribedImage(ref, "", "", STATUS_NOT_RUN,
                                        f"the picture could not be read ({type(exc).__name__})"))
@@ -279,7 +279,8 @@ def describe_all(
                                      f"{type(exc).__name__}: {exc}"[:200])
             timings.append(clock() - t)
             if device == "cpu" and len(timings) == CPU_SAMPLE:
-                remaining = _unique_remaining(source_root, refs, by_hash, sha, ref)
+                remaining = _unique_remaining(source_root, refs, by_hash, sha, ref,
+                                              collection.scratch_dir)
                 if remaining:
                     estimate = statistics.median(timings) * remaining
                     if confirm_cpu is None:
@@ -303,7 +304,8 @@ def describe_all(
 
 
 def _unique_remaining(source_root: str | Path, refs: Iterable[ImageRef],
-                      done: dict[str, DescribedImage], current: str, upto: ImageRef) -> int:
+                      done: dict[str, DescribedImage], current: str, upto: ImageRef,
+                      scratch_dir: Path | None = None) -> int:
     """Unique pictures after ``upto`` not yet described. Reads their bytes to hash
     them, which costs seconds, against the hours being estimated."""
     seen = set(done) | {current}
@@ -312,7 +314,7 @@ def _unique_remaining(source_root: str | Path, refs: Iterable[ImageRef],
     for r in refs:
         if after:
             try:
-                _, sha = load(source_root, r)
+                _, sha = load(source_root, r, scratch_dir=scratch_dir)
             except Exception:
                 continue
             if sha not in seen:
@@ -323,11 +325,12 @@ def _unique_remaining(source_root: str | Path, refs: Iterable[ImageRef],
     return n
 
 
-def _not_run(source_root: str | Path, refs: Iterable[ImageRef], why: str) -> tuple[DescribedImage, ...]:
+def _not_run(source_root: str | Path, refs: Iterable[ImageRef], why: str,
+             scratch_dir: Path | None = None) -> tuple[DescribedImage, ...]:
     out = []
     for r in refs:
         try:
-            _, sha = load(source_root, r)
+            _, sha = load(source_root, r, scratch_dir=scratch_dir)
         except Exception:
             sha = ""
         out.append(DescribedImage(r, sha, "", STATUS_NOT_RUN, why))

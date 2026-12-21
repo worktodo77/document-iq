@@ -1845,3 +1845,19 @@ other than the pinned ones. `DocumentIQ-cli.exe --describe-probe` describes a dr
 shipped copy under the network guard, and the build runs it with every Hugging Face fallback folder
 pointed at an empty one. Disclosed in the probe's output: urllib3 is imported before the guard, because
 at import it binds a socket to the loopback address `::1` to test for IPv6.
+
+## A-31 — a picture in an attachment or an archive member is never described
+
+**Raised by:** A-28's open item (pictures inside containers were counted, not collected).
+**Status:** RAISED on `build/images-1`. Flipped to APPLIED in the commit after the one that lands it.
+
+A container child's own path (`parent/member`) is not a file on disk. `collect_images` now finds the
+child's parent: `parent_doc_id` holds the parent's Doc ID after ID assignment and its `rel_path`
+before it, and both are tried. It re-expands the parent with the walker's own expander (`expand_zip`,
+`expand_eml_attachments`, `expand_msg_attachments`) and takes the member at the child's
+`container_order`. That member is used only if its SHA-256 equals the one the walker recorded, so a
+parent rewritten since the walk is counted under `SKIP_CONTAINER`, never read as another member. The
+three readers now take bytes rather than paths. `ImageRef` carries the parent's path, the member's
+position and the member's hash, so `load` re-opens the same member. One expanded parent is kept at a
+time. An Outlook `.msg` is expanded in the walker's own scratch folder (`<output>/.dociq/scratch`,
+§10), which `Collection` carries to `load`.

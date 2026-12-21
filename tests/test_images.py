@@ -143,17 +143,78 @@ def test_a_full_page_scan_read_by_ocr_is_skipped_but_a_photo_on_a_text_page_is_n
     assert got.skipped[col.SKIP_SCAN] == 1
 
 
-def test_a_dropped_page_and_a_container_child_are_counted_not_collected(tmp_path):
+def test_a_dropped_page_and_an_orphaned_child_are_counted_not_collected(tmp_path):
     _pdf_with_picture(tmp_path / "r.pdf", pages=2)
     dropped = page(2, "omitted", disposition=Disposition.DROP, drop_rule="approved",
                    section="Appendix")
     docs = [document("r.pdf", (page(1, "a"), dropped), doc_id="LI-00001"),
+            # Its parent is not among the documents: nothing to re-open.
             document("m.msg/att.pdf", (page(1, "x"),), doc_id="LI-00002.01",
                      parent_doc_id="LI-00002", container_order=0)]
     got = col.collect_images(tmp_path, docs)
     assert [(r.doc_id, r.page) for r in got.refs] == [("LI-00001", 1)]
     assert got.skipped[col.SKIP_DROPPED_PAGE] == 1
     assert got.skipped[col.SKIP_CONTAINER] == 1
+
+
+def _zip_matter(tmp_path) -> tuple[Path, list]:
+    """bundle.zip holding a photo and a PDF with a picture, plus the records the
+    walker would make for them (positions from the walker's own expander)."""
+    pdf = tmp_path / "_inner.pdf"
+    _pdf_with_picture(pdf, color=(30, 160, 60))
+    photo = _jpeg("purple")
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as z:
+        z.writestr("notes.txt", "not a picture")
+        z.writestr("site/photo.jpg", photo)
+        z.writestr("site/report.pdf", pdf.read_bytes())
+    pdf.unlink()
+    (tmp_path / "bundle.zip").write_bytes(buf.getvalue())
+    members = {m.name: m for m in ex.expand_zip(buf.getvalue()).members}
+    import hashlib
+
+    def child(name, pages, doc_id):
+        m = members[name]
+        return document(f"bundle.zip/{name}", pages, doc_id=doc_id,
+                        sha256=hashlib.sha256(m.raw).hexdigest(),
+                        parent_doc_id="LI-00001", container_order=m.order)
+
+    docs = [document("bundle.zip", doc_id="LI-00001"),
+            child("site/photo.jpg", (), "LI-00001.0002"),
+            child("site/report.pdf", (page(1, "p"),), "LI-00001.0003")]
+    return tmp_path, docs
+
+
+def test_pictures_inside_an_archive_are_collected_and_load_back(tmp_path):
+    root, docs = _zip_matter(tmp_path)
+    got = col.collect_images(root, docs)
+    where = sorted((r.doc_id, r.rel_path, r.page) for r in got.refs)
+    assert where == [("LI-00001.0002", "bundle.zip/site/photo.jpg", None),
+                     ("LI-00001.0003", "bundle.zip/site/report.pdf", 1)]
+    assert all(r.container == "bundle.zip" for r in got.refs)
+    assert got.skipped[col.SKIP_CONTAINER] == 0
+    photo = next(r for r in got.refs if r.kind == "file")
+    data, _ = col.load(root, photo)
+    with zipfile.ZipFile(root / "bundle.zip") as z:
+        assert data == z.read("site/photo.jpg")
+    pdf_pic, _ = col.load(root, next(r for r in got.refs if r.kind == "pdf"))
+    assert pdf_pic.startswith(b"\x89PNG")
+
+
+def test_a_parent_changed_since_the_walk_is_never_read_as_another_member(tmp_path):
+    """The child's recorded SHA-256 is checked on every re-expansion. A parent
+    rewritten since the walk would otherwise hand back a different picture under
+    the child's Doc ID."""
+    root, docs = _zip_matter(tmp_path)
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as z:
+        z.writestr("notes.txt", "not a picture")
+        z.writestr("site/photo.jpg", _jpeg("orange"))   # same place, other picture
+        z.writestr("site/report.pdf", b"%PDF-1.4 truncated")
+    (root / "bundle.zip").write_bytes(buf.getvalue())
+    got = col.collect_images(root, docs)
+    assert got.refs == ()
+    assert got.skipped[col.SKIP_CONTAINER] == 2
 
 
 def test_load_hashes_the_picture_and_pdf_pictures_come_back_as_png(tmp_path):
@@ -308,6 +369,36 @@ def test_pipeline_writes_descriptions_outside_the_claim(tmp_path):
     assert off.manifest.corpus_sha256 == got.manifest.corpus_sha256
     assert not (off.layout.root / DESCRIPTIONS_NAME).exists()
     assert "switched off for this run" in (off.layout.root / DIGEST_NAME).read_text(encoding="utf-8")
+
+
+def test_pipeline_describes_pictures_in_an_archive_and_an_email(tmp_path):
+    """End to end through the real walker: a zip member and an email attachment
+    are described and cited at their container path."""
+    from email.message import EmailMessage
+
+    src = tmp_path / "matter"
+    src.mkdir()
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as z:
+        z.writestr("photos/crane.jpg", _jpeg("yellow"))
+    (src / "photos.zip").write_bytes(buf.getvalue())
+    msg = EmailMessage()
+    msg["From"], msg["To"], msg["Subject"] = "a@example.com", "b@example.com", "site"
+    msg.set_content("Photo attached.")
+    msg.add_attachment(_png("teal"), maintype="image", subtype="png", filename="pour.png")
+    (src / "site.eml").write_bytes(msg.as_bytes())
+    made: list[Fake] = []
+    got = _run(src, tmp_path / "out", describe_images=True, image_describer=_factory(made),
+               image_has_gpu=lambda: True)
+    rows = list(csv.DictReader((got.layout.root / DESCRIPTIONS_NAME)
+                               .read_text(encoding="utf-8").splitlines()))
+    paths = sorted(r["Relative path"] for r in rows)
+    assert paths == ["photos.zip/photos/crane.jpg", "site.eml/pour.png"], paths
+    assert all(r["Status"] == dsc.STATUS_DONE for r in rows)
+    # Cited by the child's own Doc ID, which is parent-derived (D-04).
+    ids = {d.rel_path: d.doc_id for d in got.result.documents + got.result.unsupported}
+    assert {r["Doc ID"] for r in rows} == {ids["photos.zip/photos/crane.jpg"],
+                                           ids["site.eml/pour.png"]}
 
 
 def test_a_rerun_with_descriptions_off_removes_the_old_csv(tmp_path):

@@ -1717,7 +1717,11 @@ def run(config: RunConfig, options: PipelineOptions | None = None) -> PipelineOu
     if opts.describe_images:
         # `unsupported` too: a standalone photo is inventoried, not extracted
         # (Tier 2), and it is the commonest picture in a matter folder.
-        collection = collect_images(effective.source_root, documents + unsupported)
+        # The walker's own scratch folder: an Outlook .msg has to be written to
+        # disk to be expanded, and §10 keeps that inside the working folder.
+        collection = collect_images(
+            effective.source_root, documents + unsupported,
+            scratch_dir=Path(effective.output_root) / walker.STATE_DIR / "scratch")
         described = describe_all(
             effective.source_root, collection,
             factory=opts.image_describer or moondream_factory,
