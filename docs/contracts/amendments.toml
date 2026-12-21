@@ -342,7 +342,8 @@ tests = ["tests/test_images_gui.py"]
 
 # A-30 is "raised" for exactly one commit and flipped in the next.
 [amendment.A-30]
-status = "raised"
+status = "applied"
+adopted_in = "710b205"
 title = "the picture model exists only on the machine DocIQ was built on"
 raised_by = "Alex's ruling 2026-12-20 (D-89)"
 wired_in = { "packaging/vision_bundle.py" = ["stage", "REQUIRED", "BundleError"], "src/dociq/images/describe.py" = ["PINNED_WEIGHTS_SHA256", "BUNDLED_MODEL_SUBDIR", "model_cache_dir"], "packaging/build.py" = ["stage_vision", "verify"], "packaging/dociq_launcher.py" = ["_cmd_describe_probe"] }

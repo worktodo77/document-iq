@@ -1832,7 +1832,7 @@ open item: an operator run now describes pictures, and asks first when there is 
 ## A-30 — the picture model exists only on the machine DocIQ was built on
 
 **Raised by:** Alex's ruling of 2026-12-20, D-89 (the model ships inside the installer).
-**Status:** RAISED on `build/images-1`. Flipped to APPLIED in the commit after the one that lands it.
+**Status:** APPLIED in `710b205` on `build/images-1`.
 
 `packaging/vision_bundle.py` stages a minimal Hugging Face hub cache with the two revisions the model
 needs: 2025-01-09 (every file in the model's snapshot, because its code imports sibling modules) and
