@@ -1849,7 +1849,7 @@ at import it binds a socket to the loopback address `::1` to test for IPv6.
 ## A-31 — a picture in an attachment or an archive member is never described
 
 **Raised by:** A-28's open item (pictures inside containers were counted, not collected).
-**Status:** RAISED on `build/images-1`. Flipped to APPLIED in the commit after the one that lands it.
+**Status:** APPLIED in `74884bb` on `build/images-1`.
 
 A container child's own path (`parent/member`) is not a file on disk. `collect_images` now finds the
 child's parent: `parent_doc_id` holds the parent's Doc ID after ID assignment and its `rel_path`
