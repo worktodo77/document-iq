@@ -250,12 +250,26 @@ unread with no note (a regression against `0a29e30`); exact-count tests loosened
 that reads every region twice passes; and four new behaviours no test holds.
 
 **Status: built 2026-12-22 as an unreviewed checkpoint, `9206103` on `build/sprint-5-d51`**, together with
-D-77. The independent review D-58 calls for has not happened, and nothing is merged. Gates on that commit: pytest 1,644 passed and 1 skipped of 1,645 collected (run in three parts that together equal the whole suite), self-test 79 PASS, compileall and the amendment check OK.
+D-77. Reviewed the same day by a fresh Claude reviewer, **not clean** (below); nothing is merged. Gates on that commit: pytest 1,644 passed and 1 skipped of 1,645 collected (run in three parts that together equal the whole suite), self-test 79 PASS, compileall and the amendment check OK.
 Fourteen deliberate breakages, one per behavior, were each caught by a named test in scratch copies.
 The added OCR time is not measured, on the generated fixtures or on a real matter. The build also reads
 pictures in annotations and soft masks, and marks a picture MuPDF cannot load as missing evidence. Known
 limits are listed under A-24, "Bounds, disclosed". *(Withdrawn: "Status: ruled, not yet built. D-51 fix
 round 4 builds it on `build/sprint-5-d51`.")*
+
+**Review of `9206103` (2026-12-22), the first of D-65's two rounds:** 3 A, 5 B, 5 C. The reviewer's report is
+kept unedited in `docs/reviews/picture-reading_2026-12-22_claude-reviewer.md`. Its hand-back message, sent after
+that file was saved, corrects a few phrases (which picture sizes were run in A2, the type sizes in C2, the
+4105aac claim in B5) and changes no finding or severity. All seven of round 4's findings are fixed on the
+inputs that raised them; the reviewer matched the seventh by reading only.
+
+*Implementer's response, separate from the report.* I re-ran the reviewer's own scripts for the A findings and
+got the same results: A1 (a scan stored as a Type 3 font glyph is lost with no note), A2 (a picture that cannot
+be decoded is reported as "read and contained no text"; the bad-header JPEG, the garbage CCITT scan and the
+short-stamp case were re-run, the others were not), and A3 (when pypdf and MuPDF count pages differently, words
+and Bates stamps land on the wrong page and the last scan is lost). All three were there before this build. I
+accept them. How often any of them occurs in a real production is not measured. The B and C findings are not
+yet checked by the implementer. No fix is built.
 
 ## D-59 — the Bates zone skips the Word deletion list by position, not by what a line says (2026-09-23)
 
