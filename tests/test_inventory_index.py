@@ -92,10 +92,9 @@ def test_every_unsupported_file_has_a_row_in_the_document_index(outcome):
 def test_the_index_carries_the_whole_inventory_and_nothing_else(outcome):
     rows = _index_rows(outcome)
     result = outcome.result
-    assert len(rows) == len(result.documents) + len(result.unsupported)
-    assert {r["Doc ID"] for r in rows} == (
-        {d.doc_id for d in result.documents}
-        | {d.doc_id for d in result.unsupported})
+    everything = result.documents + result.unsupported + result.copies
+    assert len(rows) == len(everything)
+    assert {r["Doc ID"] for r in rows} == {d.doc_id for d in everything}
 
 
 def test_an_unsupported_row_carries_no_clean_text_reference(outcome):
@@ -127,7 +126,11 @@ def test_the_index_log_summary_and_accounting_agree_on_one_inventory(outcome):
     assert len(content["unsupported_files"]) == n_unsupported
     assert outcome.accounting.documents == n_docs
     assert outcome.accounting.unsupported == n_unsupported
-    assert len(_index_rows(outcome)) == n_docs + n_unsupported
+    n_copies = len(result.copies)
+    assert content["accounting"]["exact_copies_removed"] == n_copies
+    assert len(content["exact_copies"]) == n_copies
+    assert outcome.accounting.copies == n_copies
+    assert len(_index_rows(outcome)) == n_docs + n_unsupported + n_copies
 
 
 def test_the_log_records_the_identifier_it_issued_to_every_unsupported_file(outcome):
@@ -241,7 +244,8 @@ def test_index_rows_are_built_from_the_inventory_in_canonical_order(outcome):
     """The emitter itself, not just the pipeline's call to it: an index whose
     unsupported rows were appended at the end rather than interleaved would
     sort differently from every other view of the same corpus."""
-    rows = build_index_rows(outcome.result.documents + outcome.result.unsupported)
+    rows = build_index_rows(outcome.result.documents + outcome.result.unsupported
+                            + outcome.result.copies)
     paths = [r.values[3] for r in rows]
     assert paths == sorted(paths)
     assert len(rows) == len(_index_rows(outcome))

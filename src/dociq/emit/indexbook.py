@@ -219,13 +219,15 @@ class IndexRow:
             )
 
 
-def _status_label(status: ProcessingStatus) -> str:
+def _status_label(doc: DocumentRecord) -> str:
+    if doc.duplicate_of:
+        return f"Duplicate of {doc.duplicate_of}"
     return {
         ProcessingStatus.FULL: "Full",
         ProcessingStatus.PARTIAL_OCR_FLAGGED: "Partial-OCR-flagged",
         ProcessingStatus.UNSUPPORTED: "Unsupported",
         ProcessingStatus.FAILED: "Failed",
-    }[status]
+    }[doc.status]
 
 
 def build_index_rows(
@@ -283,7 +285,7 @@ def build_index_rows(
                     (rng.end if rng else None) or "",
                     doc.sha256,
                     doc.parent_doc_id or "",
-                    _status_label(doc.status),
+                    _status_label(doc),
                     str(len(recognized)),
                     "; ".join(tiers),
                     str(len(dropped_sections)),

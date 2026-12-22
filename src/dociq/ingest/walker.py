@@ -709,7 +709,8 @@ def _doc_from_jsonable(d: dict) -> DocumentRecord:
         status=ProcessingStatus(d["status"]), parent_doc_id=d["parent_doc_id"],
         container_order=d["container_order"],
         detected_dates=tuple(d["detected_dates"]), doc_type=d["doc_type"],
-        li_file_no=d["li_file_no"], notes=tuple(d["notes"]), error=d["error"])
+        li_file_no=d["li_file_no"], notes=tuple(d["notes"]), error=d["error"],
+        duplicate_of=d["duplicate_of"])
 
 
 def _saved_records(raw: list[dict] | None, entry: FileEntry) -> list[DocumentRecord]:

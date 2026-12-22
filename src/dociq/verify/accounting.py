@@ -41,6 +41,9 @@ class AccountingReport:
     documents: int = 0
     unsupported: int = 0
     failed: int = 0
+    copies: int = 0
+    """Exact copies the tool removed (A-35), outside the page identity."""
+    pages_in_copies: int = 0
     discrepancies: list[Discrepancy] = field(default_factory=list)
 
     documents_degraded: int = 0
@@ -82,6 +85,9 @@ class AccountingReport:
         head = (f"pages in {self.pages_in} = kept {self.pages_kept} + dropped "
                 f"{self.pages_dropped} across {self.documents} document(s); "
                 f"{self.unsupported} unsupported, {self.failed} failed")
+        if self.copies:
+            head += (f"; {self.copies} exact copy(ies) removed by the tool, "
+                     f"{self.pages_in_copies} page(s), not counted above")
         gaps = self.evidence_line
         if self.ok:
             return (f"PAGE ACCOUNTING OK — {head}"
@@ -109,6 +115,7 @@ def check(result: RunResult) -> AccountingReport:
         d.rel_path for d in result.unsupported}
     known |= {d.doc_id for d in result.documents if d.doc_id}
     known |= {d.doc_id for d in result.unsupported if d.doc_id}
+    _check_copies(result, rep)
 
     for doc in result.documents:
         rep.pages_in += doc.pages_in
@@ -177,6 +184,30 @@ def _check_document(doc: DocumentRecord, known: set[str],
             "status FULL but no pages were produced"))
 
 
+def _check_copies(result: RunResult, rep: AccountingReport) -> None:
+    """Every removed copy names a kept record with the same bytes (A-35).
+
+    A copy is the one record a run leaves without text on its own decision, so
+    the gate confirms the text it points at is really there.
+    """
+    kept = {d.doc_id: d for d in (*result.documents, *result.unsupported)}
+    for doc in result.copies:
+        rep.copies += 1
+        rep.pages_in_copies += doc.pages_in
+        target = kept.get(doc.duplicate_of or "")
+        if target is None:
+            rep.discrepancies.append(Discrepancy(
+                doc.rel_path, "copy-without-original",
+                f"removed as a copy of {doc.duplicate_of!r}, which this run did "
+                "not keep"))
+        elif (target.sha256 != doc.sha256
+              or [p.text for p in target.pages] != [p.text for p in doc.pages]):
+            rep.discrepancies.append(Discrepancy(
+                doc.rel_path, "copy-differs",
+                f"removed as an exact copy of {doc.duplicate_of}, but the two "
+                "do not match"))
+
+
 def _evidence_gaps(doc: DocumentRecord) -> tuple[bool, bool]:
     """``(has a retryable gap, has a final gap)`` for one document.
 
@@ -196,6 +227,6 @@ def _evidence_gaps(doc: DocumentRecord) -> tuple[bool, bool]:
 
 def _duplicate_paths(result: RunResult) -> list[tuple[str, int]]:
     counts: dict[str, int] = {}
-    for d in list(result.documents) + list(result.unsupported):
+    for d in (*result.documents, *result.unsupported, *result.copies):
         counts[d.rel_path] = counts.get(d.rel_path, 0) + 1
     return sorted((rel, n) for rel, n in counts.items() if n > 1)

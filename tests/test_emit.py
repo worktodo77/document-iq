@@ -833,10 +833,12 @@ def test_scope_statement_authors_agree_on_the_whole_record_wording():
     an operator reads one sentence on screen and the recipient reads another."""
     from dociq.gui.view_models import PackageScope
 
-    for count, matter, listed in ((3, "P495", 0), (368, "matter", 7),
-                                  (1, "", 1), (0, "x", 0)):
-        assert default_scope_statement(count, matter, listed) == \
-            PackageScope().statement(count, count, matter, listed)
+    for count, matter, listed, copies in ((3, "P495", 0, 0), (368, "matter", 7, 2),
+                                          (1, "", 1, 1), (0, "x", 0, 0),
+                                          (3, "P495", 0, 5)):
+        text = default_scope_statement(count, matter, listed, copies)
+        assert text == PackageScope().statement(count, count, matter, listed, copies)
+        assert ("Duplicate of" in text) is bool(copies)
 
 
 # --- §8's "only the sanctioned files" rule ---------------------------------

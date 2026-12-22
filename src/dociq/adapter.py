@@ -50,6 +50,7 @@ from dociq.contracts import (
 from dociq.gui.pipeline import (
     LEVER_RECOGNIZED,
     OmissionApproval,
+    LEVER_AUTOMATIC,
     LEVER_EXPERT,
     BatesConfirm,
     BatesProposal,
@@ -398,18 +399,10 @@ def _plan(result: RunResult, before: TokenEstimate,
     :func:`dociq.verify.tokens.measure`, the same function whose per-text sum
     produces ``tokens_before``, so the levers and the headline cannot disagree.
 
-    **There is no automatic lever, and its absence is the honest answer.**
-    :data:`~dociq.gui.pipeline.LEVER_AUTOMATIC` is for savings the tool makes
-    mechanically — exact-hash duplicates, page furniture. DocIQ *detects*
-    exact-hash duplicates (§4 Stage 1, :func:`dociq.ingest.walker.duplicate_groups`)
-    and warns about them; it removes neither them nor page furniture. Every page
-    of every duplicate copy is extracted, written to ``clean_text/`` under its own
-    Doc ID and counted in the accounting identity. A lever claiming that saving
-    would be claiming a reduction the deliverable does not contain — and it would
-    be subtracted from the figure the operator reads as "what Claude has to
-    swallow". The Sprint-1 mock's 14% automatic row was labelled ILLUSTRATIVE
-    for exactly this reason; the real adapter shows nothing rather than
-    inheriting it. See the verification note for the two ways out.
+    **One automatic lever, and only for what the run really removed** (A-35,
+    D-80): the exact copies, as D-14's locked row. It appears only when there are
+    some, its figures are counted from the removed records, and it is never added
+    to the expert's total. DocIQ removes no page furniture, so no row says so.
     """
     # Four running totals per section, not three: the whole section's tokens and
     # pages, AND the dropped part's. See below — the dropped part is what the
@@ -445,6 +438,17 @@ def _plan(result: RunResult, before: TokenEstimate,
             tier="; ".join(sorted(tiers.get(name, ()))),
             approval=by_family.get(family.family_id) if family else None,
         ))
+    if result.copies:
+        levers.append(ReductionLever(
+            key="exact-copies", label="Exact copies of other files",
+            tokens=sum(vt.measure(p.text).pretokens
+                       for d in result.copies for p in d.pages),
+            pages=result.pages_in_copies, kind=LEVER_AUTOMATIC, engaged=True,
+            estimated=False, rule="the same SHA-256 as a file that was kept",
+            # No section, so no family, risk or tier; and no person approved it.
+            family_id="", risk="", tier="", approved_by="",
+            note="Byte-identical to a file that was kept. Each copy has a row in "
+                 "the document index naming that file."))
     levers = tuple(levers)
     if not levers:
         return None
@@ -1079,6 +1083,7 @@ class RealPipeline:
             doc_ids=tuple(doc_ids),
             scope_statement=scope_statement,
             unsupported=len(outcome.result.unsupported),
+            copies=len(outcome.result.copies),
         )
         return PackageResult(
             root=str(package.root),

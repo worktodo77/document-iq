@@ -1946,3 +1946,32 @@ byte-identical with and without it. `CONTRACT_VERSION` stays 2.4.0.
 Not covered: a moved or renamed file is read again. `DOCIQ_MIXED_MAX_REGIONS` can change text and is in the
 fingerprint, but it is still missing from `EffectiveLimits` and so from the run identity. That gap predates
 this amendment and is not fixed here.
+
+## A-35 — an exact copy is extracted, packaged and counted as if it were new
+
+**Raised by:** Alex's rulings D-70 and D-80 of 2026-12-20 (exact copies are removed and logged; the copy
+keeps its index row, gets no clean text, and its pages are a figure of their own).
+**Status:** RAISED, NOT APPLIED — flipped in the next commit.
+
+A file whose SHA-256 is already in the matter keeps its Doc ID and its index row, with the status
+`Duplicate of <kept Doc ID>`. It gets no clean text, no tables file, no picture entries, no `sources.json`
+entry and no place in the upload package. `DocumentRecord` gains `duplicate_of` and `RunResult` gains
+`copies`; `CONTRACT_VERSION` is 2.5.0. Copies are not in `documents`, so the page totals and the pages an
+expert left out never include them. The log's hashed content lists every removal and counts it apart. The
+digest, the run summary, the package's scope statement and the waterfall's locked automatic row (D-14) each
+report copies separately. The "before" token figure includes them, so before minus after is everything the
+run took out.
+
+The accounting gate fails the run if a copy names a record that was not kept, or one whose bytes or page
+texts differ.
+
+Decided by the build, not by Alex:
+
+- **Which one is kept:** an LI-numbered file before a `DIQ-` one, then the lowest number, then path order.
+- **The same bytes read differently are both kept,** with a warning. A file's extension, or how deeply an
+  archive is nested, can change what is read from identical bytes.
+- **Empty files are never copies of each other.**
+- **A container stays while any of its members stays,** so no kept member points at a removed container.
+
+Not covered: a copy is still read before it is removed, so this saves no reading time. Files that only share
+a record number are not removed.

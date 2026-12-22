@@ -133,19 +133,10 @@ did not compute — which is exactly why the disclosure exists."""
 AUTOMATIC_SAVING_SHARE = 0.14
 """Share of the record the FIXTURE attributes to a locked, tool-made lever.
 
-Named for what it is rather than for a mechanism. This line read "Share of the
-record removed as exact-hash duplicates and page furniture", which asserts a
-behavior `adapter._plan` withdraws — DocIQ removes neither.
-
-**ILLUSTRATIVE, AND THERE IS NO REAL FIGURE FOR IT TO BECOME.** The mock models
-no duplicates, and the sentence that used to stand here — "Track A's inventory
-(§4 Stage 1) produces the real figure" — implied a saving the product does not
-make. `adapter._plan` withdraws it in terms: DocIQ *detects* exact-hash
-duplicates and warns about them, and **removes neither them nor page furniture**.
-Every page of every duplicate copy is extracted, written to `clean_text/` and
-counted in the accounting identity, so the real adapter emits no automatic lever
-at all. This constant exists so the Sprint-1 shell can exercise the locked-row
-layout, and the disclosure banner is what keeps that honest.
+**ILLUSTRATIVE.** The mock models no duplicates. The real adapter's one automatic
+row is for exact copies (A-35), counted from the run's own records; DocIQ removes
+no page furniture. This constant exists so the Sprint-1 shell can exercise the
+locked-row layout, and the disclosure banner is what keeps that honest.
 
 Held as a share rather than an absolute so it cannot silently stop matching the
 corpus it is applied to. Its own lever, because a mechanical saving must never be

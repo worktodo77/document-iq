@@ -25,7 +25,7 @@ import unicodedata
 from dataclasses import dataclass, field, replace
 from typing import Iterable, Mapping, Sequence
 
-CONTRACT_VERSION = "2.4.0"
+CONTRACT_VERSION = "2.5.0"
 """Frozen 2026-07-30 at 1.0.0. Bumped only by the amendment procedure.
 
 1.1.0 — amendments A-01 and A-02, raised by Track C under the stop-the-line
@@ -294,6 +294,13 @@ then points from the table to ``tables/<doc_id>.csv``, where every value can be
 cited by cell. Recorded on the page rather than beside it, so a page an approved
 omission drops takes its tables with it, and a resumed run gets them back from
 the journal like any other page field.
+
+2.5.0 — amendment A-35, from Alex's rulings D-70 and D-80 of 2026-12-20:
+:class:`DocumentRecord` gains ``duplicate_of`` and :class:`RunResult` gains
+``copies``, both empty by default, so MINOR. An exact copy keeps its Doc ID and
+its index row and produces no clean text. It sits in its own list rather than in
+``documents`` with a flag, so a consumer that has never heard of copies leaves
+them out instead of counting the same pages twice.
 
 1.9.0 — amendment A-19, extended, from Codex review r2's finding B-2. :class:`OmissionSnapshot`
 gains ``matter_root`` and :func:`matter_key` is added.
@@ -867,6 +874,10 @@ class DocumentRecord:
 
     error: str | None = None
     """Actionable message when :attr:`status` is FAILED or UNSUPPORTED."""
+
+    duplicate_of: str | None = None
+    """The Doc ID of the byte-identical record this run kept instead (A-35,
+    D-80). Set only on records in :attr:`RunResult.copies`."""
 
     # -- derived accounting -------------------------------------------------
 
@@ -1518,6 +1529,16 @@ class RunResult:
     """§5 master-index reconciliation (A-02). ``None`` means no master index
     was supplied — which is not the same as a reconciliation that found
     nothing, and the emit layer must not render the two identically."""
+
+    copies: tuple[DocumentRecord, ...] = ()
+    """Exact copies the tool removed (A-35, D-80), each naming the record kept
+    in its place. Not in :attr:`documents` or :attr:`unsupported`, so none of the
+    page totals below include them: a page the tool removed is never added to
+    the pages an expert approved leaving out (D-14)."""
+
+    @property
+    def pages_in_copies(self) -> int:
+        return sum(d.pages_in for d in self.copies)
 
     @property
     def pages_in(self) -> int:

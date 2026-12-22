@@ -68,6 +68,8 @@ class SummaryData:
     master_index: str | None
     bates_note: str
     warnings: tuple[str, ...]
+    copies: int = 0
+    pages_in_copies: int = 0
     termination: RunTermination = COMPLETED
     """How the run ENDED (Codex B-1). Printed on every page, including the
     ordinary "completed" case: a reader must be able to see the status of the
@@ -92,6 +94,7 @@ def build_summary_data(
     master_index: str | None = None,
     bates_note: str = "",
     warnings: Sequence[str] = (),
+    copies: Sequence[DocumentRecord] = (),
     termination: RunTermination = COMPLETED,
 ) -> SummaryData:
     docs = sorted(documents, key=document_sort_key)
@@ -136,6 +139,8 @@ def build_summary_data(
         master_index=master_index,
         bates_note=bates_note,
         warnings=tuple(warnings),
+        copies=len(copies),
+        pages_in_copies=sum(d.pages_in for d in copies),
         termination=termination,
     )
 
@@ -295,6 +300,14 @@ def write_run_summary(data: SummaryData, layout: OutputLayout) -> Path:
         c.setFillColorRGB(*_MUTED)
         c.drawString(cx, cy - 21, label.upper())
     y -= 60
+    if data.copies:
+        # Its own line, never a seventh figure beside "pages dropped": the tool
+        # removed these, nobody approved it, and the two are not one number.
+        y = _paragraph(
+            c, x, y - 4, width - 2 * margin,
+            f"Not counted above: {data.copies:,} exact copies removed by the "
+            f"tool ({data.pages_in_copies:,} pages). Each is listed in the index "
+            "with the file that was kept.", 8, 9.5)
     y = _rule(c, x, y, width - margin)
 
     # --- identity ---------------------------------------------------------

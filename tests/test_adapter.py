@@ -509,13 +509,13 @@ def test_the_plan_is_built_from_counted_pages(approved):
     )
     # The engaged row is the approved one, and it names the person who approved
     # it. Nothing else on the waterfall does.
-    engaged = plan.engaged
+    engaged = tuple(le for le in plan.engaged if le.kind == LEVER_EXPERT)
     assert [le.family_id for le in engaged] == [FIXTURE_FAMILY]
     assert engaged[0].approved_by == approval.approved_by
     assert all(not le.approved_by for le in plan.levers if le not in engaged)
     # Every row states how the section was recognized (§5.4), because a run has
     # now read documents and the tiers are a fact about them.
-    assert all(le.tier for le in plan.levers), (
+    assert all(le.tier for le in plan.levers if le.kind != LEVER_AUTOMATIC), (
         "a row on the waterfall does not say how the section was recognized"
     )
 
@@ -533,14 +533,15 @@ def test_the_plan_and_the_headline_cannot_disagree(profiled):
 def test_expert_and_automatic_savings_are_never_merged(profiled):
     """Principle 3: only the expert's omissions are the expert's to defend.
 
-    There is no automatic lever at all, and that is the honest state — DocIQ
-    detects exact-hash duplicates and removes nothing. A lever here would claim
-    a reduction the deliverable does not contain.
+    The fixture matter holds exact copies, so there is one automatic row and it
+    carries exactly the pages the run removed as copies (A-35).
     """
     plan = profiled.plan
-    assert all(lever.kind == LEVER_EXPERT for lever in plan.levers)
-    assert not [le for le in plan.levers if le.kind == LEVER_AUTOMATIC]
-    assert plan.automatic_tokens == 0
+    (auto,) = [le for le in plan.levers if le.kind == LEVER_AUTOMATIC]
+    assert auto.pages == profiled.result.pages_in_copies > 0
+    assert auto.locked and not auto.approved_by
+    assert plan.automatic_tokens == auto.tokens
+    assert plan.pages_dropped == profiled.result.pages_dropped
     assert plan.expert_tokens == sum(le.tokens for le in plan.engaged)
 
 
@@ -587,14 +588,15 @@ def test_a_run_with_no_approval_has_a_waterfall_that_drops_nothing(real_run):
         "recognizes two, so this is a recognition regression, not an empty "
         "waterfall")
     assert plan.levers
-    assert plan.engaged == (), "a row is engaged and no one approved anything"
+    assert all(le.kind == LEVER_AUTOMATIC for le in plan.engaged), (
+        "a row is engaged and no one approved anything")
     assert not any(le.approved_by for le in plan.levers), (
         "the approver field holds a fiction (D-34)")
     assert plan.pages_dropped == 0
     assert outcome.result.pages_dropped == 0
-    assert plan.remaining_tokens == plan.full_tokens, (
-        "the screen shows the record at less than full size for a corpus "
-        "nothing was omitted from")
+    assert plan.remaining_tokens == plan.full_tokens - plan.automatic_tokens, (
+        "the screen leaves out something other than the exact copies, and "
+        "nobody approved it")
 
 
 # ---------------------------------------------------------------------------
@@ -871,6 +873,7 @@ def _plan_for(doc, pages, approvals=(FIXTURE_FAMILY,)):
 
     class _Result:
         documents = (doc,)
+        copies = ()
 
     total = sum(vt.measure(p.text).pretokens for p in pages)
     return adapter._plan(

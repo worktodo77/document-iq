@@ -384,3 +384,11 @@ title = "every run reads every file again, changed or not"
 raised_by = "Alex's rulings D-78 of 2026-12-20 and D-93 of 2026-12-21"
 wired_in = { "src/dociq/ingest/reading.py" = ["reading_fingerprint", "READING_MODULES", "READING_LIBRARIES"], "src/dociq/ingest/reuse.py" = ["load_saved", "save", "reading_key", "NOT_READING"], "src/dociq/ingest/walker.py" = ["run", "_saved_records", "_resume_identity"] }
 tests = ["tests/test_reuse.py"]
+
+# A-35 is "raised" for exactly one commit and flipped in the next.
+[amendment.A-35]
+status = "raised"
+title = "an exact copy is extracted, packaged and counted as if it were new"
+raised_by = "Alex's rulings D-70 and D-80 of 2026-12-20"
+wired_in = { "src/dociq/contracts.py" = ["CONTRACT_VERSION", "DocumentRecord", "RunResult"], "src/dociq/docid/copies.py" = ["split_copies"], "src/dociq/pipeline.py" = ["run", "_refuse_publication"], "src/dociq/emit/log.py" = ["build_log"], "src/dociq/emit/indexbook.py" = ["_status_label"], "src/dociq/emit/digest.py" = ["render_digest"], "src/dociq/emit/summary.py" = ["build_summary_data"], "src/dociq/emit/handoff.py" = ["default_scope_statement", "build_upload_package"], "src/dociq/verify/accounting.py" = ["check", "_check_copies"], "src/dociq/adapter.py" = ["_plan"], "src/dociq/gui/view_models.py" = ["PackageScope", "HandoffView"] }
+tests = ["tests/test_exact_copies.py", "tests/test_emit.py"]

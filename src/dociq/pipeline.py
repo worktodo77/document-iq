@@ -51,6 +51,7 @@ from dociq.contracts import (
 )
 from dociq.contracts import ReconciliationReport as ContractReconciliation
 from dociq.docid.assign import AssignmentResult, assign_doc_ids
+from dociq.docid.copies import split_copies
 from dociq.docid.expected import load_expected_items
 from dociq.docid.masterindex import MasterIndex, load_master_index
 from dociq.docid.reconcile import (
@@ -952,7 +953,8 @@ def _abort(
     quarantine = OutputLayout(layout.root / INCOMPLETE_DIR)
     quarantine.root.mkdir(parents=True, exist_ok=True)
 
-    before = estimate_for_texts(p.text for d in documents for p in d.pages)
+    before = estimate_for_texts(
+        p.text for d in (*documents, *walked.copies) for p in d.pages)
     after = estimate_for_texts(
         p.text
         for d in documents
@@ -1003,6 +1005,7 @@ def _abort(
             config,
             documents,
             unsupported=walked.unsupported,
+            copies=walked.copies,
             assignment=assignment,
             reconciliation=_log_reconciliation(
                 reconciliation, index_supplied=index_supplied),
@@ -1095,6 +1098,7 @@ def _abort(
                 operator=stamp.username,
                 documents=documents,
                 unsupported=walked.unsupported,
+                copies=walked.copies,
                 tokens_before=before,
                 tokens_after=after,
                 ocr_threshold_pct=config.ocr_conf_threshold_pct,
@@ -1455,21 +1459,28 @@ def run(config: RunConfig, options: PipelineOptions | None = None) -> PipelineOu
     assignment = assign_doc_ids(
         inventory, index, bates_ranges=ranges_by_sort_key(ranges)
     )
+    # D-70, D-80 (A-35): exact copies leave here, once Doc IDs say which one is
+    # kept and before Stage 4, so a removed copy can neither produce text nor be
+    # counted among the pages an expert approved leaving out.
+    split = split_copies(assignment.documents)
+    copies = split.copies
+    warnings.extend(split.warnings)
     # Split back on status, which is the exact discriminator: the walker has
     # already moved every UNSUPPORTED record — including Tier-2 archive members
     # — onto its unsupported list, so no record can be on the wrong side here.
     documents = tuple(
-        d for d in assignment.documents
+        d for d in split.kept
         if d.status is not ProcessingStatus.UNSUPPORTED
     )
     unsupported = tuple(
-        d for d in assignment.documents
+        d for d in split.kept
         if d.status is ProcessingStatus.UNSUPPORTED
     )
-    if len(documents) + len(unsupported) != len(inventory):
+    if len(documents) + len(unsupported) + len(copies) != len(inventory):
         raise ContractViolation(  # pragma: no cover — guards a refactor
             f"Stage 3b lost inventory: {len(inventory)} in, "
-            f"{len(documents)} documents + {len(unsupported)} unsupported out"
+            f"{len(documents)} documents + {len(unsupported)} unsupported + "
+            f"{len(copies)} copies out"
         )
     warnings.extend(assignment.warnings)
     report = reconcile(assignment, index, bates_ranges=ranges)
@@ -1639,7 +1650,10 @@ def run(config: RunConfig, options: PipelineOptions | None = None) -> PipelineOu
 
     # ---- Stage 6 (measure first — the log records the numbers) -------------
     t = time.monotonic()
-    before = estimate_for_texts(p.text for d in documents for p in d.pages)
+    # "Before" is the record as it arrived, copies included, so the difference
+    # is everything the run took out, by approval and by the tool.
+    before = estimate_for_texts(
+        p.text for d in (*documents, *copies) for p in d.pages)
     after = estimate_for_texts(
         p.text
         for d in documents
@@ -1657,6 +1671,7 @@ def run(config: RunConfig, options: PipelineOptions | None = None) -> PipelineOu
             config=effective,
             documents=documents,
             unsupported=unsupported,
+            copies=copies,
             warnings=tuple(all_warnings),
             tokens_before=_to_contract_estimate(before, "before reduction"),
             tokens_after=_to_contract_estimate(after, "after reduction"),
@@ -1703,12 +1718,12 @@ def run(config: RunConfig, options: PipelineOptions | None = None) -> PipelineOu
     # Inputs only (the index is a hashed run input), so the index stays inside
     # the byte-identical claim.
     received = received_by_doc(
-        documents + unsupported,
+        documents + unsupported + copies,
         {a.doc_id: a.index_row_number for a in assignment.assignments
          if a.index_row_number is not None},
         index.rows if index is not None else (),
     )
-    rows = build_index_rows(documents + unsupported, bates_ranges=ranges,
+    rows = build_index_rows(documents + unsupported + copies, bates_ranges=ranges,
                             drops=drops, received=received)
     written.append(write_index_csv(rows, stage_out))
     if index is not None:
@@ -1751,6 +1766,7 @@ def run(config: RunConfig, options: PipelineOptions | None = None) -> PipelineOu
         effective,
         documents,
         unsupported=unsupported,
+        copies=copies,
         assignment=assignment,
         reconciliation=_log_reconciliation(report, index_supplied=index is not None),
         renumbering=renumbering,
@@ -1837,12 +1853,15 @@ def run(config: RunConfig, options: PipelineOptions | None = None) -> PipelineOu
                 operator=stamp.username,
                 documents=documents,
                 unsupported=unsupported,
+                copies=copies,
                 tokens_before=before,
                 tokens_after=after,
                 ocr_threshold_pct=effective.ocr_conf_threshold_pct,
                 id_regime=effective.id_regime.value,
                 master_index=index.snapshot.filename if index else None,
-                bates_note=_bates_note(decision, ranges),
+                bates_note=_bates_note(decision, {
+                    k: ranges[k] for k in map(document_sort_key, documents)
+                    if k in ranges}),
                 warnings=tuple(all_warnings),
                 termination=walk_notes.termination,
             ),
@@ -1851,7 +1870,7 @@ def run(config: RunConfig, options: PipelineOptions | None = None) -> PipelineOu
     if opts.write_digest:
         write_digest(
             render_digest(
-                documents + unsupported,
+                documents + unsupported + copies,
                 matter_name=opts.matter_name,
                 generated_at=stamp.saved_at,
                 changes=ledger_changes(previous, ledger),
@@ -1877,6 +1896,7 @@ def run(config: RunConfig, options: PipelineOptions | None = None) -> PipelineOu
             # a "complete production" claim would silently be wrong about.
             doc_ids=None,
             unsupported=len(unsupported),
+            copies=len(copies),
         )
     mark("emit", t)
 

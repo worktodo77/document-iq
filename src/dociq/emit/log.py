@@ -217,6 +217,7 @@ def build_log(
     documents: Sequence[DocumentRecord],
     *,
     unsupported: Sequence[DocumentRecord] = (),
+    copies: Sequence[DocumentRecord] = (),
     assignment: AssignmentResult | None = None,
     reconciliation: ReconciliationReport | None = None,
     renumbering: Sequence[RenumberWarning] = (),
@@ -258,7 +259,10 @@ def build_log(
     lie about what the run did.
     """
     docs = sorted(documents, key=document_sort_key)
-    ranges = bates_ranges or {}
+    # Only the documents this log lists: a removed copy's stamps are its kept
+    # file's stamps, and counting them again would overstate the coverage (A-35).
+    listed = {document_sort_key(d) for d in docs}
+    ranges = {k: v for k, v in (bates_ranges or {}).items() if k in listed}
     s = stamp or operator_stamp()
 
     run = {
@@ -447,6 +451,10 @@ def build_log(
             "pages_in": sum(d.pages_in for d in docs),
             "pages_kept": sum(d.pages_kept for d in docs),
             "pages_dropped": sum(d.pages_dropped for d in docs),
+            # Removed by the tool, never by an approval, so never added to the
+            # figures above (D-14, D-80).
+            "exact_copies_removed": len(copies),
+            "pages_in_exact_copies": sum(d.pages_in for d in copies),
         },
         "documents": [_document_entry(d) for d in docs],
         "unsupported_files": [
@@ -462,6 +470,21 @@ def build_log(
                 "notes": list(d.notes),
             }
             for d in sorted(unsupported, key=document_sort_key)
+        ],
+        # D-70's removal record: which delivery each exact copy arrived in is
+        # written here and in the index, and nowhere else.
+        "exact_copies": [
+            {
+                "doc_id": d.doc_id,
+                "duplicate_of": d.duplicate_of,
+                "rel_path": d.rel_path,
+                "filename": d.filename,
+                "sha256": d.sha256,
+                "size_bytes": d.size_bytes,
+                "parent_doc_id": d.parent_doc_id,
+                "pages": d.pages_in,
+            }
+            for d in sorted(copies, key=document_sort_key)
         ],
         # §7's per-drop record, and §5.4's requirement inside it. Each entry
         # now answers three questions an expert is asked in cross-examination

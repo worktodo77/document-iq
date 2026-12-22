@@ -70,7 +70,7 @@ def _xlsx_bytes() -> bytes:
 # --- the contract -------------------------------------------------------------
 
 def test_contract_version_moved_for_a32():
-    assert CONTRACT_VERSION == "2.4.0"
+    assert tuple(map(int, CONTRACT_VERSION.split("."))) >= (2, 4, 0)
 
 
 @pytest.mark.parametrize("col,letters", [(1, "A"), (26, "Z"), (27, "AA"), (28, "AB"),

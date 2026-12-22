@@ -60,7 +60,8 @@ def test_every_page_and_document_field_survives_the_resume_journal():
         size_bytes=123, ext=".pdf", pages=(page,),
         status=ProcessingStatus.PARTIAL_OCR_FLAGGED, parent_doc_id="DIQ-000001",
         container_order=2, detected_dates=("2024-07-16",), doc_type="MPR",
-        li_file_no="LI-00001", notes=("a document note",), error="an error")
+        li_file_no="LI-00001", notes=("a document note",), error="an error",
+        duplicate_of="DIQ-000003")
 
     for record in (page, doc):
         for f in dataclasses.fields(record):

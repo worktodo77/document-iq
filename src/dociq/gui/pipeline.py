@@ -175,7 +175,7 @@ LEVER_EXPERT = "expert"
 """A section an expert chose to drop (§6). Interactive, accent-colored."""
 
 LEVER_AUTOMATIC = "automatic"
-"""A saving the tool made mechanically — exact-hash duplicates, page furniture.
+"""A saving the tool made mechanically: exact copies (A-35), and nothing else.
 
 Never merged into the expert's total. The profile system exists to keep "the
 expert approved this omission" separate from "the tool did this mechanically",
@@ -358,7 +358,10 @@ class ReductionPlan:
 
     @property
     def pages_dropped(self) -> int:
-        return sum(lever.pages for lever in self.engaged)
+        """Pages an expert approved leaving out. Copies the tool removed are a
+        different number and are never added to it (D-14, A-35)."""
+        return sum(lever.pages for lever in self.engaged
+                   if lever.kind == LEVER_EXPERT)
 
     @property
     def over_capacity_factor(self) -> float:

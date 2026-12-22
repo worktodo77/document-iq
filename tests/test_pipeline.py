@@ -149,7 +149,8 @@ def test_the_replacement_token_fields_are_actually_populated(outcome):
     r = outcome.result
     for label, contract_side, pages in (
         ("before", r.tokens_before,
-         [p for d in r.documents for p in d.pages]),
+         # The record as it arrived, exact copies included (A-35).
+         [p for d in r.documents + r.copies for p in d.pages]),
         ("after", r.tokens_after,
          [p for d in r.documents for p in d.pages
           if p.disposition is Disposition.KEEP]),
@@ -230,7 +231,8 @@ def test_email_attachments_carry_a_remapped_parent_doc_id_end_to_end(outcome):
     the walker from the archive case, so proving one does not prove the other."""
     docs = {d.rel_path: d for d in outcome.result.documents}
     parent = docs["14_transmittal.eml"]
-    kids = [d for d in outcome.result.documents
+    # The fixture's attachment repeats a loose file, so it is an exact copy (A-35).
+    kids = [d for d in outcome.result.documents + outcome.result.copies
             if d.rel_path.startswith("14_transmittal.eml/")]
     assert kids, "the fixture email carries an attachment"
     assert all(k.parent_doc_id == parent.doc_id for k in kids)
@@ -245,7 +247,7 @@ def test_no_document_names_a_parent_that_is_not_in_the_run(outcome):
     ids = {d.doc_id for d in outcome.result.documents}
     dangling = [
         d.rel_path
-        for d in outcome.result.documents
+        for d in outcome.result.documents + outcome.result.unsupported
         if d.parent_doc_id is not None and d.parent_doc_id not in ids
     ]
     assert dangling == []

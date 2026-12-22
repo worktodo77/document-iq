@@ -109,7 +109,9 @@ def test_digest_reports_arrival_dates_schedules_copies_and_losses():
     assert "**5 document(s) carried no date**" in text
     assert "`2026-12-09 Owner/baseline.xer`" in text
     assert "1 `.xml` file(s) not classified" in text
-    assert "**1 group(s)** of byte-identical files (2 files)" in text
+    # None was marked as a copy, so none may be called removed (A-35).
+    assert "**0 exact copies removed**" in text
+    assert "**1 group(s) of byte-identical files kept**" in text
     assert f"| {ex.M_IMAGE_UNREAD} | 1 |" in text
     assert "| Not read: unsupported format | 1 |" in text
     assert "1 are in a format DocIQ inventories but does not read" in text

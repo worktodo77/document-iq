@@ -7,7 +7,7 @@ folder:
 * the range of document dates, from the FIRST date detected in each document,
   and how many documents carried none;
 * schedule files found, by a stated extension list;
-* exact-copy groups (the same SHA-256 at more than one path);
+* the exact copies removed, each with the file kept in its place (D-80, A-35);
 * every document the run recorded a loss on, by kind (the index's "Losses
   detected" column, counted);
 * what is new, changed, moved or missing since the last run in this folder.
@@ -244,23 +244,39 @@ def render_digest(
         lines += [f"{xml:,} `.xml` file(s) not classified: an XML schedule "
                   "export cannot be told from other XML by its extension.", ""]
 
-    lines += ["## Exact copies", ""]
-    by_hash: dict[str, list[str]] = {}
+    copies = [d for d in docs if d.duplicate_of]
+    path_of = {d.doc_id: d.rel_path for d in docs}
+    lines += ["## Exact copies", "",
+              f"**{len(copies):,} exact copies removed** "
+              f"({sum(d.pages_in for d in copies):,} pages). Each keeps its Doc ID "
+              "and its row in the index, marked \"Duplicate of\" the file that was "
+              "kept, and has no clean text of its own. Files that only share a "
+              "record number are never removed."]
+    lines += [f"- {d.doc_id} `{d.rel_path}` = {d.duplicate_of} "
+              f"`{path_of.get(d.duplicate_of or '', '')}`" for d in copies[:50]]
+    if len(copies) > 50:
+        lines += [f"- … and {len(copies) - 50:,} more (full list in "
+                  "`document_index.csv`)"]
+    alike: dict[str, list[str]] = {}
     for d in docs:
-        if d.sha256:
-            by_hash.setdefault(d.sha256, []).append(d.rel_path)
-    groups = sorted(sorted(v) for v in by_hash.values() if len(v) > 1)
-    lines += [f"**{len(groups):,} group(s)** of byte-identical files "
-              f"({sum(len(g) for g in groups):,} files)."]
-    lines += [f"- {' = '.join(f'`{p}`' for p in g)}" for g in groups[:50]]
-    if len(groups) > 50:
-        lines += [f"- … and {len(groups) - 50:,} more groups"]
+        if d.sha256 and not d.duplicate_of:
+            alike.setdefault(d.sha256, []).append(d.rel_path)
+    left = sorted(sorted(v) for v in alike.values() if len(v) > 1)
+    if left:
+        lines += ["", f"**{len(left):,} group(s) of byte-identical files kept**, "
+                      "because they are empty, were read differently, or are "
+                      "containers with a member that was kept:"]
+        lines += [f"- {' = '.join(f'`{p}`' for p in g)}" for g in left[:50]]
+        if len(left) > 50:
+            lines += [f"- … and {len(left) - 50:,} more groups"]
     lines += [""]
 
     lines += ["## What the run could not read", "",
               "Counted from the index's *Losses detected* column. It reports what "
               "DocIQ noticed; a document listed as \"None detected\" was not "
-              "thereby proven to have been read completely.", ""]
+              "thereby proven to have been read completely. An exact copy is "
+              "counted once, under the file that was kept.", ""]
+    docs = [d for d in docs if not d.duplicate_of]
     loss_kinds: Counter[str] = Counter()
     lossy: list[str] = []
     for d in docs:
@@ -297,7 +313,7 @@ def render_digest(
                         [f"{a} → {b}" for a, b in changes.moved])
         lines += _paths("Missing (in the last run, not in this one)", changes.missing)
 
-    lines += _expected_section(expected, docs)
+    lines += _expected_section(expected, documents)
     return "\n".join(lines).rstrip("\n") + "\n"
 
 

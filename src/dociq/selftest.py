@@ -267,7 +267,7 @@ def main(argv: list[str] | None = None) -> int:
         result = outcome.result
 
         print("\nStage 1-2 — walk and extract")
-        by_path = {d.rel_path: d for d in result.documents}
+        by_path = {d.rel_path: d for d in (*result.documents, *result.copies)}
         for name, (n_pages, kinds) in _EXPECTED.items():
             doc = by_path.get(name)
             if doc is None:
@@ -282,7 +282,9 @@ def main(argv: list[str] | None = None) -> int:
         chk.expect(any(d.ext == ".doc" for d in result.unsupported),
                    "Tier-2 .doc inventoried, not extracted",
                    f"{len(result.unsupported)} unsupported file(s)")
-        zip_children = [d for d in result.documents if d.parent_doc_id]
+        # Copies count here: most of the archive repeats loose files (A-35).
+        everything = (*result.documents, *result.unsupported, *result.copies)
+        zip_children = [d for d in everything if d.parent_doc_id]
         chk.expect(len(zip_children) >= 3, "nested ZIP expanded to children",
                    f"{len(zip_children)} child document(s)")
         chk.expect(all(d.container_order is not None for d in zip_children),
@@ -290,17 +292,22 @@ def main(argv: list[str] | None = None) -> int:
         # Stage 1 names the parent by rel_path; Stage 3b must have replaced that
         # with the parent's assigned Doc ID, or the index ships a "Parent doc"
         # column that resolves to nothing.
-        ids = {d.doc_id for d in result.documents}
+        ids = {d.doc_id for d in everything}
         chk.expect(bool(zip_children)
                    and all(d.parent_doc_id in ids for d in zip_children),
                    "every container member's parent_doc_id was remapped to a "
                    "Doc ID that is in the run",
                    ", ".join(sorted({d.parent_doc_id or "" for d in zip_children})))
-        chk.expect(any("recovered via" in n for d in result.documents
+        chk.expect(any("recovered via" in n for d in everything
                        for n in d.notes),
                    "misnamed file recovered by content sniffing")
         chk.expect(any("duplicate content" in w for w in result.warnings),
                    "duplicate-by-hash detected")
+        chk.expect(bool(result.copies)
+                   and all(d.duplicate_of in ids - {c.doc_id for c in result.copies}
+                           for d in result.copies),
+                   "every exact copy removed names the document that was kept",
+                   f"{len(result.copies)} copy(ies)")
 
         print("\nContract invariants")
         pages = [(d.rel_path, p) for d in result.documents for p in d.pages]
@@ -364,10 +371,11 @@ def main(argv: list[str] | None = None) -> int:
                    "every unsupported file has an index row with the "
                    "Unsupported status")
         chk.expect(len(index_rows) == len(result.documents)
-                   + len(result.unsupported),
+                   + len(result.unsupported) + len(result.copies),
                    "the document index carries the whole inventory",
                    f"{len(index_rows)} row(s) = {len(result.documents)} "
-                   f"document(s) + {len(result.unsupported)} unsupported")
+                   f"document(s) + {len(result.unsupported)} unsupported + "
+                   f"{len(result.copies)} exact copies")
         sources = json.loads(lay.sources_json.read_text(encoding="utf-8"))
         source_ids = sources if isinstance(sources, dict) else {
             e["doc_id"] for e in sources.get("documents", ())}

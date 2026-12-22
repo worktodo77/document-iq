@@ -291,7 +291,7 @@ class UploadPackage:
 
 
 def default_scope_statement(document_count: int, matter_name: str = "",
-                            unsupported: int = 0) -> str:
+                            unsupported: int = 0, copies: int = 0) -> str:
     """The full-scope statement, for a package nobody scoped (D-20).
 
     **This wording is deliberately duplicated** from
@@ -313,11 +313,18 @@ def default_scope_statement(document_count: int, matter_name: str = "",
         "each has a row in document_index.csv with the status Unsupported."
         if unsupported else ""
     )
+    copied = (
+        f"\n  {copies:,} exact cop{'y' if copies == 1 else 'ies'} of other files "
+        "are listed in document_index.csv with the status Duplicate of, "
+        "followed by the document kept. Their text is under that document."
+        if copies else ""
+    )
     head = f"SCOPE OF THIS PACKAGE{(' — ' + matter_name) if matter_name else ''}"
     body = (
         f"This package covers ALL {document_count:,} documents whose text DocIQ "
         "extracted from the matter record."
         + (listed or " It is the complete production as DocIQ processed it.")
+        + copied
     )
     return f"{head}\n{'=' * 60}\n  {body}\n"
 
@@ -586,6 +593,7 @@ def build_upload_package(
     doc_ids: tuple[str, ...] | None = None,
     scope_statement: str = "",
     unsupported: int = 0,
+    copies: int = 0,
 ) -> UploadPackage:
     """Assemble ``upload_package/`` (§8 Path A).
 
@@ -671,7 +679,7 @@ def build_upload_package(
             document_count=document_count, page_count=page_count,
             estimate=estimate, has_bates=has_bates, id_regime=id_regime,
             lim=lim, doc_ids=doc_ids, scope_statement=scope_statement,
-            unsupported=unsupported,
+            unsupported=unsupported, copies=copies,
         )
     except BaseException as exc:
         # EVERY exception, including KeyboardInterrupt — a build abandoned by
@@ -915,6 +923,7 @@ def _assemble_package(
     doc_ids: tuple[str, ...] | None,
     scope_statement: str,
     unsupported: int,
+    copies: int = 0,
 ) -> UploadPackage:
     """Write and validate a complete package into ``target``.
 
@@ -984,7 +993,7 @@ def _assemble_package(
 
     doc_count = document_count or len(selected)
     scope = scope_statement.strip() or default_scope_statement(
-        doc_count, matter_name, unsupported
+        doc_count, matter_name, unsupported, copies
     )
     # ONE verdict, computed once, against THIS package's limit — then both the
     # README the recipient reads and the `mode_statement` the operator reads are
