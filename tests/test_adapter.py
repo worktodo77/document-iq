@@ -542,7 +542,8 @@ def test_expert_and_automatic_savings_are_never_merged(profiled):
     assert auto.locked and not auto.approved_by
     assert plan.automatic_tokens == auto.tokens
     assert plan.pages_dropped == profiled.result.pages_dropped
-    assert plan.expert_tokens == sum(le.tokens for le in plan.engaged)
+    assert plan.expert_tokens == sum(
+        le.tokens for le in plan.engaged if le.kind == LEVER_EXPERT)
 
 
 def test_the_capacity_line_is_the_named_constant(profiled):

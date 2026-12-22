@@ -1951,7 +1951,7 @@ this amendment and is not fixed here.
 
 **Raised by:** Alex's rulings D-70 and D-80 of 2026-12-20 (exact copies are removed and logged; the copy
 keeps its index row, gets no clean text, and its pages are a figure of their own).
-**Status:** RAISED, NOT APPLIED — flipped in the next commit.
+**Status:** APPLIED in `7c2e6bc` on `build/reuse-1`.
 
 A file whose SHA-256 is already in the matter keeps its Doc ID and its index row, with the status
 `Duplicate of <kept Doc ID>`. It gets no clean text, no tables file, no picture entries, no `sources.json`
