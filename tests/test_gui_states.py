@@ -379,3 +379,14 @@ def test_the_offline_indicator_is_always_present(window) -> None:
     for index in (SETUP, PROGRESS, SUMMARY, DETAIL):
         window.stack.setCurrentIndex(index)
         assert badges[0].parent() is not None
+
+
+def test_the_expected_items_sheet_is_collected_and_not_carried_to_another_matter(
+        window) -> None:
+    # Picked before the folder: the first folder must not lose it.
+    window.setup.set_paths(expected_items=r"D:\asked.xlsx")
+    window.setup.begin_source(r"D:\m")
+    window.setup.set_paths(r"D:\m", r"D:\m\out")
+    assert window.setup.request().expected_items_path == r"D:\asked.xlsx"
+    window.setup.begin_source(r"D:\other")
+    assert window.setup.request().expected_items_path is None

@@ -619,6 +619,8 @@ class RunRequest:
     source_root: str
     output_root: str
     master_index_path: str | None = None
+    expected_items_path: str | None = None
+    """D-81: Stacie's optional list of what was asked for."""
 
     project_tokens: tuple[str, ...] = ()
     """The matter's project names, as the operator left them (D-39).

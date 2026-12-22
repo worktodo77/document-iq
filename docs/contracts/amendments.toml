@@ -366,3 +366,11 @@ title = "a figure in a table can be quoted but not cited by its cell"
 raised_by = "Alex's rulings D-83 and D-91 of 2026-12-20"
 wired_in = { "src/dociq/contracts.py" = ["CONTRACT_VERSION", "TableCell", "TableRecord", "PageRecord", "DocumentRecord", "column_letters"], "src/dociq/ingest/pagemodel.py" = ["make_page", "synthetic_pages", "table_header_line", "table_cells"], "src/dociq/ingest/extract.py" = ["_extract_docx", "_extract_xlsx", "_extract_xls", "_extract_csv", "_extract_pptx"], "src/dociq/ingest/walker.py" = ["_page_from_jsonable", "_table_from_jsonable"], "src/dociq/emit/cleantext.py" = ["render_document", "table_pointer", "write_clean_text"], "src/dociq/emit/tables.py" = ["write_tables"], "src/dociq/emit/paths.py" = ["OutputLayout"], "src/dociq/verify/manifest.py" = ["DETERMINISTIC_PATTERNS"], "src/dociq/pipeline.py" = ["run"] }
 tests = ["tests/test_tables.py"]
+
+# A-33 is "raised" for exactly one commit and flipped in the next.
+[amendment.A-33]
+status = "raised"
+title = "the digest cannot say what was asked for and has not arrived"
+raised_by = "Alex's ruling D-81 of 2026-12-20"
+wired_in = { "src/dociq/docid/expected.py" = ["load_expected_items", "match_expected"], "src/dociq/docid/masterindex.py" = ["read_grid", "cell_text"], "src/dociq/emit/digest.py" = ["render_digest", "_expected_section"], "src/dociq/pipeline.py" = ["PipelineOptions", "run"], "src/dociq/gui/pipeline.py" = ["RunRequest"], "src/dociq/gui/screens.py" = ["SetupScreen"], "src/dociq/adapter.py" = ["RealPipeline"] }
+tests = ["tests/test_expected_items.py", "tests/test_gui_states.py"]

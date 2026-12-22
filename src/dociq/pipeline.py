@@ -51,6 +51,7 @@ from dociq.contracts import (
 )
 from dociq.contracts import ReconciliationReport as ContractReconciliation
 from dociq.docid.assign import AssignmentResult, assign_doc_ids
+from dociq.docid.expected import load_expected_items
 from dociq.docid.masterindex import MasterIndex, load_master_index
 from dociq.docid.reconcile import (
     IssuedIdLedger,
@@ -188,6 +189,9 @@ class PipelineOptions:
     matter_name: str = ""
     master_index: MasterIndex | None = None
     master_index_path: str | None = None
+    expected_items_path: str | None = None
+    """D-81: the optional expected-items sheet. Reported in the intake digest
+    only, which is outside the claim, so it is not part of the run identity."""
 
     template: SectionTemplate | None = None
     """The section template this run recognizes against
@@ -1272,6 +1276,10 @@ def run(config: RunConfig, options: PipelineOptions | None = None) -> PipelineOu
     index = opts.master_index
     if index is None and opts.master_index_path:
         index = load_master_index(opts.master_index_path)
+    # Read before the walk, so an unusable sheet stops the run in seconds rather
+    # than after the reading is done (A-33).
+    expected = (load_expected_items(opts.expected_items_path)
+                if opts.expected_items_path else None)
 
     # ---- The effective configuration, built BEFORE the walk ----------------
     #
@@ -1755,6 +1763,9 @@ def run(config: RunConfig, options: PipelineOptions | None = None) -> PipelineOu
         output_hashes=staged_hashes,
         run_notes={
             "image_descriptions": pictures.outcome,
+            "expected_items": (
+                {"filename": expected.filename, "sha256": expected.sha256,
+                 "items": len(expected.items)} if expected else None),
             # The terminal status is recorded on EVERY run, not only on the
             # ones that end badly (Codex B-1). A consumer must be able to ask
             # "did this run complete?" of any log it is handed and get an
@@ -1845,6 +1856,7 @@ def run(config: RunConfig, options: PipelineOptions | None = None) -> PipelineOu
                 generated_at=stamp.saved_at,
                 changes=ledger_changes(previous, ledger),
                 pictures=pictures,
+                expected=expected,
             ),
             stage_out,
         )

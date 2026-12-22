@@ -274,6 +274,28 @@ class SetupScreen(QWidget):
         out_holder.setLayout(out_row)
         lay.addWidget(_Step(5, "Output folder", theme, out_holder))
 
+        self._expected = QLineEdit()
+        self._expected.setPlaceholderText(
+            "Optional — list of what was asked for (.xlsx / .csv)")
+        self._expected.setReadOnly(True)
+        self._expected.setFont(theme.body(10))
+        exp_row = QHBoxLayout()
+        exp_row.setContentsMargins(0, 0, 0, 0)
+        exp_row.addWidget(self._expected, 1)
+        exp_browse = _button("Browse…", theme)
+        exp_browse.clicked.connect(self._pick_expected)
+        exp_row.addWidget(exp_browse)
+        exp_clear = _button("Clear", theme)
+        exp_clear.clicked.connect(lambda: self._expected.setText(""))
+        exp_row.addWidget(exp_clear)
+        exp_holder = QWidget()
+        exp_holder.setLayout(exp_row)
+        lay.addWidget(_Step(
+            6, "Expected items (optional)", theme, exp_holder,
+            "A sheet with a Description column, and a File name or Record number "
+            "where you have one. The intake digest then lists what is still "
+            "outstanding."))
+
         lay.addStretch(1)
         # ONE forward action, named for the outcome rather than the mechanism:
         # "Run" says what the software does; "Build the reduced corpus" says
@@ -318,7 +340,7 @@ class SetupScreen(QWidget):
     # -- state --------------------------------------------------------------
 
     def set_paths(self, source: str = "", output: str = "",
-                  master_index: str = "") -> None:
+                  master_index: str = "", expected_items: str = "") -> None:
         """Set the fields directly. Used by the render harness and by tests —
         a file dialog cannot be driven offscreen."""
         if source:
@@ -329,6 +351,8 @@ class SetupScreen(QWidget):
             self._output.setText(output)
         if master_index:
             self._index.setText(master_index)
+        if expected_items:
+            self._expected.setText(expected_items)
         self._refresh()
 
     def set_preview(self, preview: FolderPreview) -> None:
@@ -346,6 +370,7 @@ class SetupScreen(QWidget):
             source_root=self._source.text(),
             output_root=self._output.text(),
             master_index_path=self._index.text() or None,
+            expected_items_path=self._expected.text() or None,
             project_tokens=self.project_tokens(),
         )
 
@@ -364,6 +389,11 @@ class SetupScreen(QWidget):
         """
         if source == self._tokens_source:
             return
+        if self._tokens_source:
+            # One matter's list of what was asked for says nothing about the
+            # next matter (A-33). Kept when this is the first folder chosen, so
+            # picking the sheet before the folder does not lose it.
+            self._expected.clear()
         self._tokens_source = source
         self._tokens.clear()
         self._tokens_hint.setText("")
@@ -532,6 +562,13 @@ class SetupScreen(QWidget):
             "Index files (*.xlsx *.xls *.csv)")
         if path:
             self._index.setText(path)
+
+    def _pick_expected(self) -> None:
+        path, _ = QFileDialog.getOpenFileName(
+            self, "Choose the expected-items sheet", "",
+            "Expected-items sheets (*.xlsx *.xls *.csv)")
+        if path:
+            self._expected.setText(path)
 
 
 class ProgressScreen(QWidget):

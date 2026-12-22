@@ -35,6 +35,8 @@ __all__ = [
     "normalize_header",
     "COLUMN_ALIASES",
     "file_sha256",
+    "cell_text",
+    "read_grid",
 ]
 
 _HASH_CHUNK = 1 << 20
@@ -255,7 +257,7 @@ def file_sha256(path: Path) -> str:
     return h.hexdigest()
 
 
-def _cell_text(value: object) -> str | None:
+def cell_text(value: object) -> str | None:
     if value is None:
         return None
     if isinstance(value, str):
@@ -379,6 +381,22 @@ def _read_csv(path: Path) -> tuple[None, list[list[object]]]:
     return None, [list(r) for r in reader]
 
 
+def read_grid(p: Path) -> tuple[str | None, list[list[object]]]:
+    """``(sheet name, rows)`` of a spreadsheet or delimited text file, by its
+    extension. Shared with the expected-items sheet (A-33)."""
+    suffix = p.suffix.lower()
+    if suffix in (".xlsx", ".xlsm"):
+        return _read_xlsx(p)
+    if suffix == ".xls":
+        return _read_xls(p)
+    if suffix in (".csv", ".txt", ".tsv"):
+        return _read_csv(p)
+    raise MasterIndexError(
+        f"{p.name}: unsupported index format {suffix!r}. "
+        "Supply the index as .xlsx, .xls or .csv."
+    )
+
+
 def load_master_index(path: str | Path) -> MasterIndex:
     """Read an index from ``.xlsx``, ``.xls`` or ``.csv``.
 
@@ -397,20 +415,9 @@ def load_master_index(path: str | Path) -> MasterIndex:
     p = Path(path)
     if not p.is_file():
         raise MasterIndexError(f"Master index not found: {p}")
-    suffix = p.suffix.lower()
-    if suffix == ".xlsx" or suffix == ".xlsm":
-        sheet_name, grid = _read_xlsx(p)
-    elif suffix == ".xls":
-        sheet_name, grid = _read_xls(p)
-    elif suffix in (".csv", ".txt", ".tsv"):
-        sheet_name, grid = _read_csv(p)
-    else:
-        raise MasterIndexError(
-            f"{p.name}: unsupported index format {suffix!r}. "
-            "Supply the index as .xlsx, .xls or .csv."
-        )
+    sheet_name, grid = read_grid(p)
 
-    grid = [row for row in grid if any(_cell_text(c) for c in row)]
+    grid = [row for row in grid if any(cell_text(c) for c in row)]
     if not grid:
         raise MasterIndexError(f"{p.name}: the index is empty.")
 
@@ -418,7 +425,7 @@ def load_master_index(path: str | Path) -> MasterIndex:
     mapping, resolved, unmapped = _resolve_columns(headers)
     missing = [f for f in _REQUIRED if f not in mapping]
     if missing:
-        seen = ", ".join(repr(str(h)) for h in headers if _cell_text(h))
+        seen = ", ".join(repr(str(h)) for h in headers if cell_text(h))
         raise MasterIndexError(
             f"{p.name}: the index is missing required column(s) {missing}. "
             f"Columns found: {seen}. Expected an 'Original Sort' (or 'LI File No'), "
@@ -440,7 +447,7 @@ def load_master_index(path: str | Path) -> MasterIndex:
     def raw_cells(row: Sequence[object]) -> tuple[tuple[str, str], ...]:
         return tuple(
             (header_names[c] if c < len(header_names) else f"column {c + 1}",
-             _cell_text(v) or "")
+             cell_text(v) or "")
             for c, v in enumerate(row)
         )
 
@@ -456,10 +463,10 @@ def load_master_index(path: str | Path) -> MasterIndex:
             QuarantinedRow(
                 row_number=i,
                 reason=reason,
-                original_sort_text=_cell_text(cell(row, "original_sort")) or "",
-                filename=_cell_text(cell(row, "filename")) or "",
-                filepath=_cell_text(cell(row, "filepath")) or "",
-                ext=_cell_text(cell(row, "ext")),
+                original_sort_text=cell_text(cell(row, "original_sort")) or "",
+                filename=cell_text(cell(row, "filename")) or "",
+                filepath=cell_text(cell(row, "filepath")) or "",
+                ext=cell_text(cell(row, "ext")),
                 size_kb=_as_int(cell(row, "size_kb")),
                 duplicate_of_row=duplicate_of,
                 raw=raw_cells(row),
@@ -483,7 +490,7 @@ def load_master_index(path: str | Path) -> MasterIndex:
             # dociq.docid.ids and crash the whole run — one bad cell must not
             # take down every other document's assignment (Principle 1).
             sort_value = None
-        filename = _cell_text(cell(row, "filename"))
+        filename = cell_text(cell(row, "filename"))
         if sort_value is None:
             quarantine(
                 row,
@@ -499,10 +506,10 @@ def load_master_index(path: str | Path) -> MasterIndex:
             quarantine(row, i, QUARANTINE_DUPLICATE_SORT, duplicate_of=prior)
             continue
         seen_sort[sort_value] = i
-        bates_start = _cell_text(cell(row, "bates_start"))
-        bates_end = _cell_text(cell(row, "bates_end"))
+        bates_start = cell_text(cell(row, "bates_start"))
+        bates_end = cell_text(cell(row, "bates_end"))
         if bates_start is None and bates_end is None:
-            combined = _cell_text(cell(row, "bates_range"))
+            combined = cell_text(cell(row, "bates_range"))
             if combined:
                 # The word separators need surrounding whitespace: an
                 # unanchored "to" would split "PHOTO 1" into "PHO" and " 1".
@@ -520,13 +527,13 @@ def load_master_index(path: str | Path) -> MasterIndex:
                 row_number=i,
                 original_sort=sort_value,
                 filename=filename,
-                filepath=_cell_text(cell(row, "filepath")) or "",
-                ext=_cell_text(cell(row, "ext")),
+                filepath=cell_text(cell(row, "filepath")) or "",
+                ext=cell_text(cell(row, "ext")),
                 size_kb=_as_int(cell(row, "size_kb")),
-                date_text=_cell_text(cell(row, "date_text")),
-                source_received=_cell_text(cell(row, "source_received")),
-                date_received=_cell_text(cell(row, "date_received")),
-                sha256=(_cell_text(cell(row, "sha256")) or "").lower() or None,
+                date_text=cell_text(cell(row, "date_text")),
+                source_received=cell_text(cell(row, "source_received")),
+                date_received=cell_text(cell(row, "date_received")),
+                sha256=(cell_text(cell(row, "sha256")) or "").lower() or None,
                 bates_start=bates_start,
                 bates_end=bates_end,
                 raw=raw,

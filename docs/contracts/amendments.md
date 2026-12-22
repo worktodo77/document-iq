@@ -1892,3 +1892,26 @@ tables follow all paragraphs rather than sitting where they appear in the docume
 finding, not changed here). The xlsx/xls row cap and the CSV row cap apply to the cells as they do to the
 text.
 
+
+## A-33 — the digest cannot say what was asked for and has not arrived
+
+**Raised by:** Alex's ruling D-81 of 2026-12-20 (an optional expected-items sheet).
+**Status:** RAISED on `build/expected-1`. Flipped to APPLIED in the commit after the one that lands it.
+
+The setup screen takes an optional Excel or CSV sheet whose first row names a description column and,
+optionally, a file name and a record number column. `RunRequest` and `PipelineOptions` gain
+`expected_items_path`. The sheet is read before the walk, so an unusable one stops the run at once. The
+digest's "Requested against received" section lists every item, uncapped, in three groups:
+
+- **Received:** a file with the expected name arrived (case ignored; the extension is ignored only when
+  the sheet gives none; a folder, when given, must match too).
+- **To confirm:** the record number appears as a whole number in a file's name. It is not called received,
+  because a letter about a drawing can carry the drawing's number.
+- **Outstanding:** nothing matched. A description is never compared with anything, so an item with only a
+  description is listed here as "check by hand", as is a record number under four characters.
+
+A file that arrived but could not be read counts as arrived and says so. With no sheet the section says
+the check was not run. The digest is outside the byte-identical claim, so the sheet is not in `RunConfig`;
+its name, SHA-256 and item count go in the log's `run` section. No contract type changes, so
+`CONTRACT_VERSION` stays 2.4.0. Choosing a different matter folder clears the sheet. The three groups, the
+four-character minimum and the column names are the build's decisions, not Alex's rulings.

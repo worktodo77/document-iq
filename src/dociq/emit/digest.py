@@ -18,8 +18,8 @@ destination is not a run input. So the digest is declared EXCLUDED in the
 manifest with that reason, and the deliverables inside the claim (the index
 among them) never depend on it.
 
-Requested-against-received (D-81) is reported as "not run" until the
-expected-items sheet is built.
+Requested-against-received (D-81) is reported when an expected-items sheet was
+supplied (:mod:`dociq.docid.expected`) and as "not run" when none was.
 """
 
 from __future__ import annotations
@@ -30,6 +30,8 @@ from pathlib import Path
 from typing import Iterable, Sequence
 
 from dociq.contracts import DocumentRecord, ProcessingStatus
+from dociq.docid.expected import (OUTSTANDING, POSSIBLE, RECEIVED, ExpectedItems,
+                                  ItemResult, match_expected)
 from dociq.docid.reconcile import IssuedIdLedger
 from dociq.emit.indexbook import intake_folder, losses_detected
 from dociq.emit.paths import OutputLayout, write_text_deterministic
@@ -142,6 +144,51 @@ def _paths(title: str, items: Sequence[str], limit: int = 50) -> list[str]:
     return out
 
 
+def _expected_section(
+    expected: ExpectedItems | None, documents: Sequence[DocumentRecord]
+) -> list[str]:
+    """Requested against received. Every item is listed, with no cap: the
+    outstanding list is what gets sent back to the client, and it exists nowhere
+    else."""
+    out = ["## Requested against received", ""]
+    if expected is None:
+        return out + ["Not run: no expected-items sheet was supplied.", ""]
+    results = match_expected(expected, documents)
+
+    def group(outcome: str) -> list[ItemResult]:
+        return [r for r in results if r.outcome == outcome]
+
+    def line(r: ItemResult) -> str:
+        i = r.item
+        ids = "; ".join(filter(None, (
+            f"file `{i.filename}`" if i.filename and i.filename != i.label else "",
+            f"record number {i.record_number}"
+            if i.record_number and i.record_number != i.label else "")))
+        text = f"- Row {i.row}: {' '.join(i.label.split())}" + (f" ({ids})" if ids else "")
+        if r.files:
+            text += " → " + ", ".join(f"`{f}`" for f in r.files[:5])
+            if len(r.files) > 5:
+                text += f" and {len(r.files) - 5:,} more"
+        return text + (f" — {r.reason}" if r.reason else "")
+
+    got, maybe, owed = group(RECEIVED), group(POSSIBLE), group(OUTSTANDING)
+    out += [f"Compared with `{expected.filename}` ({len(results):,} item(s)): "
+            f"**{len(got):,} received, {len(maybe):,} to confirm, "
+            f"{len(owed):,} outstanding**.", "",
+            "Only file names are compared, never a document's contents. "
+            "\"Outstanding\" means no file name matched, which is not proof that the "
+            "item did not arrive under another name.", ""]
+    for title, items in (
+        ("Outstanding", owed),
+        ("To confirm (the record number appears in a file name)", maybe),
+        ("Received (a file with the expected name)", got),
+    ):
+        out += [f"**{title}: {len(items):,}**", ""]
+        out += [line(r) for r in items]
+        out += [""] if items else []
+    return out
+
+
 def render_digest(
     documents: Sequence[DocumentRecord],
     *,
@@ -149,6 +196,7 @@ def render_digest(
     generated_at: str,
     changes: LedgerChanges,
     pictures: PictureSummary | None = None,
+    expected: ExpectedItems | None = None,
 ) -> str:
     """The digest's Markdown text. ``documents`` is the whole inventory
     (extracted and unsupported); the order it arrives in does not matter."""
@@ -249,8 +297,7 @@ def render_digest(
                         [f"{a} → {b}" for a, b in changes.moved])
         lines += _paths("Missing (in the last run, not in this one)", changes.missing)
 
-    lines += ["## Requested against received", "",
-              "Not run: the expected-items sheet (D-81) is not built yet.", ""]
+    lines += _expected_section(expected, docs)
     return "\n".join(lines).rstrip("\n") + "\n"
 
 

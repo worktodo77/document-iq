@@ -930,6 +930,7 @@ class RealPipeline:
                 on_stage=emitter.from_stage,
                 matter_name=Path(request.source_root).name,
                 master_index_path=request.master_index_path or None,
+                expected_items_path=request.expected_items_path or None,
                 # D-34/D-35. The template is what RECOGNIZES; the approvals are
                 # the only thing that can drop. With an empty approval set this
                 # run places every page it can in a section, records the tier,

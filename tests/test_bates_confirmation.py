@@ -490,6 +490,8 @@ def test_no_pipeline_option_silently_decides_for_the_operator():
         "matter_name": "a label, not a ruling",
         "master_index": "the adapter passes the operator's chosen path instead",
         "master_index_path": "chosen by the operator on the setup screen",
+        "expected_items_path": "chosen by the operator on the setup screen; "
+                               "unset, the digest says the check was not run",
         # D-34/D-35's two fields, and this probe is exactly the right place to
         # be asked about them, because one of them IS a ruling.
         "template": "NOT a ruling. A template ships unengaged and is "
