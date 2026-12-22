@@ -1896,7 +1896,7 @@ text.
 ## A-33 — the digest cannot say what was asked for and has not arrived
 
 **Raised by:** Alex's ruling D-81 of 2026-12-20 (an optional expected-items sheet).
-**Status:** RAISED on `build/expected-1`. Flipped to APPLIED in the commit after the one that lands it.
+**Status:** APPLIED in `92285f0` on `build/expected-1`.
 
 The setup screen takes an optional Excel or CSV sheet whose first row names a description column and,
 optionally, a file name and a record number column. `RunRequest` and `PipelineOptions` gain
