@@ -299,8 +299,9 @@ def test_a_skipped_image_is_disclosed_apart_from_a_disabled_or_missing_engine(
     # claimed one image did (D-51 review), and "image content covering" claimed
     # the page showed that much, which a picture drawn twice does not (D-51
     # round-3 review).
-    for sentence in (sentences[0][0], sentences[1][0]):
-        assert "images whose drawn areas add up to 25% or more" in sentence, sentence
+    # Since D-77 a picture of any size counts, so no sentence states a size.
+    for sentence in (s[0] for s in sentences):
+        assert "25%" not in sentence and sentence.count("page(s) 1") >= 1, sentence
         assert "an image covering" not in sentence, sentence
         assert "content covering" not in sentence, sentence
 
@@ -629,10 +630,11 @@ def test_the_skip_note_lists_its_pages_in_page_order(tmp_path):
     assert note.endswith("page(s) 2, 9"), note
 
 
-def test_a_small_picture_beside_typed_text_is_not_read_on_either_setting(tmp_path):
-    """Pinned, because the help text now says it: a picture covering less than
-    ``PHOTO_MIN_IMAGE_AREA_SHARE`` of a page with a text layer is below A-24's
-    threshold, so neither setting reads it and neither lists it."""
+def test_a_small_picture_beside_typed_text_is_read_and_named_like_any_other(tmp_path):
+    """D-77. A picture under ``PHOTO_MIN_IMAGE_AREA_SHARE`` of the page (the case
+    that raised the ruling was a notice pasted at 16% of one) was read on no
+    setting and named by none. A reading run now reads it once; a quick pass and a
+    run with OCR off say it was not read."""
     import make_fixtures as mf
     from reportlab.lib.utils import ImageReader
 
@@ -647,12 +649,17 @@ def test_a_small_picture_beside_typed_text_is_not_read_on_either_setting(tmp_pat
     raw = path.read_bytes()
     assert 0 < _share(raw) < ex.PHOTO_MIN_IMAGE_AREA_SHARE
 
-    for opt in (ex.ExtractOptions(), _reading()):
-        got = ex.extract(path.name, raw, opt)
-        page = got.pages[0]
-        assert page.kind is PageKind.NATIVE and page.notes == (), page
-        assert "SITEINSTRUCTION" not in _flat(page.text)
-        assert not any(n.startswith(ex.M_IMAGE_UNREAD) for n in got.notes), got.notes
+    quick = ex.extract(path.name, raw)
+    assert quick.pages[0].notes == (ex.M_IMAGE_SKIPPED,)
+    assert any(n.startswith(ex.M_IMAGE_UNREAD) and n.endswith("page(s) 1") for n in quick.notes)
+    off = ex.extract(path.name, raw, ex.ExtractOptions(ocr_enabled=False))
+    assert any(n.startswith(ex.M_IMAGE_UNREAD) and n.endswith("page(s) 1") for n in off.notes)
+
+    got = ex.extract(path.name, raw, _reading())
+    page = got.pages[0]
+    assert page.kind is PageKind.MIXED and page.notes == (), (page.notes, got.notes)
+    assert _flat(page.text).count("SITEINSTRUCTION") == 1, page.text
+    assert not ex.has_evidence_marker(" ".join(got.notes)), got.notes
 
 
 # ---------------------------------------------------------------------------
@@ -847,7 +854,8 @@ def test_a_searchable_scan_keeps_every_word_and_is_named_as_possibly_repeating(l
     got = ex.extract("searchable.pdf", raw)
     page = got.pages[0]
     flat = _flat(page.text)
-    assert all(flat.count(t) >= 1 for t in _BODY_TOKENS), (page.kind, page.text)
+    assert all(flat.count(t) == 2 for t in _BODY_TOKENS), (page.kind, page.text)
+    assert all(_flat(_image_lines(page)).count(t) == 1 for t in _BODY_TOKENS), page.text
     assert page.kind is PageKind.MIXED, (page.kind, page.text, got.notes)
     assert not any("read and contained no text" in n for n in got.notes), got.notes
     _assert_named_as_repeating(got, "1")
@@ -876,7 +884,7 @@ def test_a_searchable_scan_whose_ocr_layer_is_wrong_still_has_its_scan_read():
     page = got.pages[0]
     flat = _flat(page.text)
     assert page.kind is PageKind.MIXED, (page.kind, page.text, got.notes)
-    assert all(t in flat for t in _BODY_TOKENS), page.text
+    assert all(flat.count(t) == 1 for t in _BODY_TOKENS), page.text
     assert "LOREMIPSUM" in flat, page.text  # the text layer is kept as it is
     _assert_named_as_repeating(got, "1")
 
@@ -908,13 +916,15 @@ def test_a_letter_typed_on_full_page_stationery_loses_nothing_and_is_named(lette
     got = ex.extract("letter.pdf", raw)
     page = got.pages[0]
     flat = _flat(page.text)
-    assert all(flat.count(f"PARAGRAPH{k:02d}") >= 1 for k in range(1, 9)), (
-        page.kind, page.text)
+    # Once typed and once from the picture, never three times. The picture's are
+    # counted without their numbers: the engine reads one "01" as "O1".
+    assert flat.count("PARAGRAPH") == 16, (page.kind, page.text)
+    assert _flat(_image_lines(page)).count("PARAGRAPH") == 8, page.text
     assert page.kind is PageKind.MIXED, (page.kind, page.text)
     for k in range(1, 9):
         assert f"PARAGRAPH {k:02d}" in page.locator_text  # the text layer, whole
     if letterhead:
-        assert "NORTHWINDFABRICATORS" in flat, page.text
+        assert flat.count("NORTHWINDFABRICATORS") == 1, page.text
         assert "NORTHWIND" not in _flat(page.locator_text)
     _assert_named_as_repeating(got, "1")
 
@@ -939,8 +949,8 @@ def test_a_stamped_scan_adds_its_body_and_keeps_its_stamp_as_its_locator(tmp_pat
     page = got.pages[0]
     flat = _flat(page.text)
     assert page.kind is PageKind.MIXED, (page.kind, page.text)
-    assert all(flat.count(t) >= 1 for t in _BODY_TOKENS), page.text
-    assert flat.count("ATTORNEYSEYESONLY") >= 1, page.text
+    assert all(flat.count(t) == 1 for t in _BODY_TOKENS), page.text
+    assert flat.count("ATTORNEYSEYESONLY") == 2, page.text  # typed, and on the scan
     assert page.locator_text.strip() == _STAMP
     _assert_named_as_repeating(got, "1")
 
@@ -1002,7 +1012,7 @@ def test_an_annotations_words_over_a_scan_are_read():
 
     page = ex.extract("annotated.pdf", raw).pages[0]
     # The date alone: the engine reads this rendering of RECEIVED as "RECEVED".
-    assert _flat(page.text).count("19JULY2024") >= 1, page.text
+    assert _flat(page.text).count("19JULY2024") == 1, page.text
 
 
 def _text_layer_text(raw: bytes) -> str:
@@ -1098,7 +1108,9 @@ def test_a_page_whose_image_geometry_cannot_be_interpreted_is_marked():
     measured. The share swallowed the error and answered "no image", and the
     page came out NATIVE with no note on either setting; before the every-draw
     count it had carried ``M_IMAGE_UNREAD`` (D-51 round-3 review). The page is
-    marked, named in the document note, and not counted as an OCR attempt.
+    marked and named in the document note. Since D-60 a page that cannot be
+    measured is read whole; this one MuPDF cannot render either, so it also
+    carries the transient failure marker and counts as a failed attempt.
 
     FAIL-BEFORE (61baefd): NATIVE, no page note, no document note.
     """
@@ -1118,15 +1130,21 @@ def test_a_page_whose_image_geometry_cannot_be_interpreted_is_marked():
         got, page = _page_notes_and_doc_notes(raw, opt)
         assert ex.has_evidence_marker(" ".join(page.notes)), (page.notes, got.notes)
         assert page.kind is PageKind.NATIVE
-        assert page.notes == (ex.M_IMAGE_UNMEASURED,)
+        assert page.notes == (ex.M_IMAGE_UNMEASURED, f"{ex.M_OCR_PAGE} to rasterize or read")
         (note,) = [n for n in got.notes if n.startswith(ex.M_IMAGE_UNREAD)]
         assert note.startswith(ex.M_IMAGE_UNMEASURED) and note.endswith("page(s) 1"), note
-        assert ex.ocr_yield([got]) == (0, 0), "no OCR was attempted on the page"
+        assert ex.has_transient_marker(" ".join(got.notes)), got.notes
+        assert ex.ocr_yield([got]) == (1, 0)
+    off = ex.extract("probe.pdf", raw, ex.ExtractOptions(ocr_enabled=False))
+    assert off.pages[0].notes == (ex.M_IMAGE_UNMEASURED,)
+    assert ex.ocr_yield([off]) == (0, 0), "no OCR was attempted on the page"
 
 
-def test_one_unmeasurable_page_leaves_the_other_pages_measured(tmp_path, monkeypatch):
-    """Per page: the second of three pages cannot be measured, and the third, a
-    letterhead over a chart, is still measured and skip-noted by the quick pass.
+def test_one_unmeasurable_page_is_read_whole_and_the_others_are_still_measured(
+        tmp_path, monkeypatch):
+    """Per page: the second of three pages cannot be measured, so the quick pass
+    reads it whole (D-60: it may be a scan) and says why. The third, a letterhead
+    over a chart, is still measured and skip-noted.
     Every exception the measure can raise reaches the same branch; the review's
     nested graphics states are one, a page MuPDF cannot load is another.
 
@@ -1142,42 +1160,47 @@ def test_one_unmeasurable_page_leaves_the_other_pages_measured(tmp_path, monkeyp
     _mixed_page(c, "NOTICE OF DELAY No 32")
     c.save()
 
-    original = ex._image_placements
+    original = ex._image_geometry
 
-    def placements(page):
+    def geometry(page):
         if page.number == 1:
             raise RuntimeError("cannot interpret this page")
         return original(page)
 
-    monkeypatch.setattr(ex, "_image_placements", placements)
+    monkeypatch.setattr(ex, "_image_geometry", geometry)
     got = ex.extract(path.name, path.read_bytes())
-    assert ex.has_evidence_marker(" ".join(got.pages[1].notes)), got.notes
-    assert [p.notes for p in got.pages] == [(), (ex.M_IMAGE_UNMEASURED,), (ex.M_IMAGE_SKIPPED,)]
-    (unmeasured,) = [n for n in got.notes if n.startswith(ex.M_IMAGE_UNMEASURED)]
-    assert unmeasured.endswith("page(s) 2"), unmeasured
+    whole = f"{ex.IMAGE_READ_WHOLE}: its pictures could not be located"
+    assert [p.notes for p in got.pages] == [(), (whole,), (ex.M_IMAGE_SKIPPED,)]
+    assert got.pages[1].kind is PageKind.MIXED
+    assert _flat(got.pages[1].text).count("NOTICEOFDELAYNO31") == 1, got.pages[1].text
+    assert "MONTHLY REPORT LETTERHEAD" in got.pages[1].locator_text  # D-49: the text layer
+    (named,) = [n for n in got.notes if ex.IMAGE_READ_WHOLE in n]
+    assert named.endswith("page(s) 2") and not ex.has_evidence_marker(named), named
     (skip,) = [n for n in got.notes if "left unread because" in n]
     assert skip.endswith("page(s) 3"), skip
 
 
-def test_region_ocr_that_cannot_measure_the_page_again_marks_it(monkeypatch):
+def test_region_ocr_that_cannot_measure_the_page_again_reads_it_whole(monkeypatch):
     """Region OCR measures the page a second time to cut its crops. When that
     raised, the crop list came back empty and the page was dropped from region
-    OCR: NATIVE, no note, although the routing had found its chart."""
+    OCR: NATIVE, no note, although the routing had found its chart. D-60 reads
+    the page whole."""
     calls: dict[int, int] = {}
-    original = ex._image_placements
+    original = ex._image_geometry
 
-    def placements(page):
+    def geometry(page):
         calls[page.number] = calls.get(page.number, 0) + 1
         if calls[page.number] > 1:
             raise RuntimeError("the second reading failed")
         return original(page)
 
-    monkeypatch.setattr(ex, "_image_placements", placements)
+    monkeypatch.setattr(ex, "_image_geometry", geometry)
     got = _pages("15_mixed_content_page.pdf", _reading())
     page = got.pages[0]
-    assert ex.M_IMAGE_UNREAD in page.notes, (page.kind, page.notes, got.notes)
-    assert page.kind is PageKind.NATIVE
-    assert any("could not be rasterized or read" in n for n in got.notes), got.notes
+    assert calls[0] >= 2  # the routing's and region OCR's (Tier 3 asks as well)
+    assert page.notes == (f"{ex.IMAGE_READ_WHOLE}: its pictures could not be located",)
+    assert page.kind is PageKind.MIXED
+    assert _flat(page.text).count("NOTICEOFDELAYNO14") == 1, page.text
 
 
 def _two_pictures_page(path) -> bytes:
@@ -1189,32 +1212,27 @@ def _two_pictures_page(path) -> bytes:
     return raw
 
 
-def test_image_regions_past_the_region_cap_are_marked_even_when_another_reads(
+def test_a_page_with_more_pictures_than_the_region_cap_is_read_whole(
         tmp_path, monkeypatch):
-    """The cap at one region, two pictures: the first is read, the second is
-    not. The page loop looked at the failure only when nothing had been read, so
-    the page was MIXED under a clean status (D-51 round-3 review: 30 pictures,
-    24 read, 6 lost with no marker, on both settings).
-
-    FAIL-BEFORE (61baefd): MIXED, no page note, no marker anywhere.
-    """
+    """The cap at one region, two pictures. The second was lost with no marker
+    (D-51 round 3), then reported as an OCR failure (round 4). It is neither: the
+    page is read whole, both pictures' words are there once, and nothing is
+    marked as missing."""
     raw = _two_pictures_page(tmp_path / "two_pictures.pdf")
     monkeypatch.setattr(ex, "_MIXED_MAX_REGIONS", 1)
     got = ex.extract("two_pictures.pdf", raw, _reading())
     page = got.pages[0]
     assert page.kind is PageKind.MIXED, (page.kind, page.notes, got.notes)
-    assert ex.has_evidence_marker(" ".join(page.notes)), (page.notes, got.notes)
-    assert page.notes == (f"{ex.M_IMAGE_UNREAD}: 1 of 2 image region(s) of this page",)
-    (note,) = [n for n in got.notes if "could not be rasterized or read" in n]
-    assert note.startswith(f"{ex.M_IMAGE_UNREAD}: 1 page(s) "), note
+    assert page.notes == (f"{ex.IMAGE_READ_WHOLE}: it has 2 separate pictures",)
+    assert _flat(page.text).count("SITEINSTRUCTION") == 2, page.text  # one per picture
+    assert not ex.has_evidence_marker(" ".join(got.notes)), got.notes
 
 
-def test_one_regions_ocr_raising_is_marked_even_when_another_reads(tmp_path, monkeypatch):
+def test_one_regions_ocr_raising_reads_the_page_whole_and_is_tried_again(tmp_path, monkeypatch):
     """The same gap by its other road: OCR raises on one of the page's two
-    regions and reads the other.
-
-    FAIL-BEFORE (61baefd): MIXED, no page note, no marker anywhere.
-    """
+    regions and reads the other. The page is read whole, so both pictures' words
+    are there, and the page carries a TRANSIENT marker so that the walker reads
+    the document again (D-51 round 4: it was filed as final)."""
     import threading
 
     raw = _two_pictures_page(tmp_path / "two_pictures.pdf")
@@ -1234,8 +1252,229 @@ def test_one_regions_ocr_raising_is_marked_even_when_another_reads(tmp_path, mon
     got = ex.extract("two_pictures.pdf", raw, _reading())
     page = got.pages[0]
     assert page.kind is PageKind.MIXED, (page.kind, page.notes, got.notes)
-    assert ex.has_evidence_marker(" ".join(page.notes)), (page.notes, got.notes)
-    assert page.notes == (f"{ex.M_IMAGE_UNREAD}: 1 of 2 image region(s) of this page",)
+    assert page.notes == (
+        f"{ex.IMAGE_READ_WHOLE}: reading 1 of 2 picture region(s) failed",
+        f"{ex.M_OCR_PAGE} on 1 picture region(s); the whole page was read instead")
+    assert _flat(page.text).count("SITEINSTRUCTION") == 2, page.text
+    assert ex.has_transient_marker(" ".join(page.notes))
+
+
+def test_a_page_whose_pictures_cannot_be_read_at_all_keeps_its_text_and_is_retried(
+        tmp_path, monkeypatch):
+    """Every reading raises: the text layer is kept, and page and document carry
+    the TRANSIENT marker. A whole pass that raises is transient too."""
+    raw = _two_pictures_page(tmp_path / "two_pictures.pdf")
+
+    def dead(*_a, **_k):
+        raise RuntimeError("the engine is down")
+
+    with monkeypatch.context() as m:
+        m.setattr(ex, "_ocr_array", dead)
+        got = ex.extract("two_pictures.pdf", raw, _reading())
+    page = got.pages[0]
+    assert page.kind is PageKind.NATIVE and page.text.strip() == _STAMP
+    assert page.notes == (f"{ex.M_OCR_PAGE} to rasterize or read",)
+    assert any(n.startswith(ex.M_OCR_PAGE) and n.endswith("page(s) 1") for n in got.notes)
+    assert ex.ocr_yield([got]) == (1, 0)
+
+    monkeypatch.setattr(ex, "_ocr_pdf_regions", dead)
+    got = ex.extract("two_pictures.pdf", raw, _reading())
+    assert ex.has_transient_marker(" ".join(got.notes)), got.notes
+
+
+# ---------------------------------------------------------------------------
+# D-60: every picture lies in a region that was read, or the page is read whole
+# ---------------------------------------------------------------------------
+
+
+def test_a_picture_no_region_covers_sends_the_page_to_a_whole_reading(tmp_path, monkeypatch):
+    """The rule itself, with the cause unknown to the code: the merge loses one of
+    two regions. No bound was hit and nothing raised, yet the page is read whole."""
+    raw = _two_pictures_page(tmp_path / "two_pictures.pdf")
+    original = ex._merge_boxes
+    monkeypatch.setattr(ex, "_merge_boxes", lambda b, r: original(b, r)[:1])
+    got = ex.extract("two_pictures.pdf", raw, _reading())
+    page = got.pages[0]
+    assert page.notes == (
+        f"{ex.IMAGE_READ_WHOLE}: a picture lay outside every region read",)
+    assert _flat(page.text).count("SITEINSTRUCTION") == 2, page.text
+
+
+def test_every_picture_read_is_exact():
+    region = (10.0, 10.0, 50.0, 50.0)
+    assert ex._every_picture_read([(10, 10, 50, 50), (20, 20, 30, 30)], [region])
+    for outside in ((9, 10, 50, 50), (10, 9, 50, 50), (10, 10, 51, 50), (10, 10, 50, 51)):
+        assert not ex._every_picture_read([outside], [region]), outside
+    # Two regions that only cover it together cut it, and a cut loses a line.
+    assert not ex._every_picture_read([(0, 0, 10, 10)], [(0, 0, 10, 5), (0, 5, 10, 10)])
+    assert not ex._every_picture_read([(0, 0, 1, 1)], [])
+
+
+def test_a_scan_stored_as_touching_bands_keeps_the_lines_a_band_edge_cuts():
+    """D-51 round 4: a scan stored as bands was read band by band, and a line of
+    type crossing an edge was lost while the note said nothing was left out."""
+    import fitz  # pymupdf
+    from PIL import Image
+
+    scan = Image.open(io.BytesIO(_typeset_png(_BODY))).convert("L")
+    doc = fitz.open()
+    page = doc.new_page(width=_A4[0], height=_A4[1])
+    cuts = [0, 133, 193, 253, 842]  # each through the middle of a line of _BODY
+    for top, bottom in zip(cuts, cuts[1:]):
+        k = scan.height / 842
+        buf = io.BytesIO()
+        scan.crop((0, round(top * k), scan.width, round(bottom * k))).save(buf, "PNG")
+        page.insert_image(fitz.Rect(0, top, 595, bottom), stream=buf.getvalue(),
+                          keep_proportion=False)
+    page.insert_text((40, 822), _STAMP, fontsize=16)
+    got = ex.extract("bands.pdf", doc.tobytes())
+    flat = _flat(_image_lines(got.pages[0]))
+    assert all(flat.count(t) == 1 for t in _BODY_TOKENS), got.pages[0].text
+    assert got.pages[0].notes == ()
+
+
+def _stencil(words: str) -> bytes:
+    """A 1-bit stencil mask, 1200 x 200, painting ``words``."""
+    img = _words_picture([words], size=(1200, 200)).convert("L").point(
+        lambda v: 255 if v > 128 else 0).convert("1")
+    return _pdf_stream(b"/Type /XObject /Subtype /Image /Width 1200 /Height 200 "
+                       b"/ImageMask true /BitsPerComponent 1", img.tobytes())
+
+
+@pytest.mark.parametrize("fill", ["color", "shading"])
+def test_a_stencil_scan_is_measured_and_read_however_it_is_filled(fill):
+    """D-51 round 4: a stencil mask filled with a shading reaches the device as a
+    clip, never as a fill, so the scan measured as nothing and went unread with no
+    note."""
+    shading = (b"<< /Type /Pattern /PatternType 2 /Shading << /ShadingType 2 "
+               b"/ColorSpace /DeviceGray /Coords [0 0 595 0] /Extend [true true] "
+               b"/Function << /FunctionType 2 /Domain [0 1] /C0 [0] /C1 [0.2] /N 1 >> >> >>")
+    paint = b"0 g" if fill == "color" else b"/Pattern cs /P0 scn"
+    raw = _raw_pdf(b"q " + paint + b" 480 0 0 80 50 500 cm /Im0 Do Q\n" + _TYPED,
+                   b"<< /Font << /F1 5 0 R >> /XObject << /Im0 6 0 R >> "
+                   b"/Pattern << /P0 7 0 R >> >>",
+                   {6: _stencil("SITE INSTRUCTION 041"), 7: shading})
+    assert _share(raw) == pytest.approx(480 * 80 / (_A4[0] * _A4[1]))
+    assert ex.extract("s.pdf", raw).pages[0].notes == (ex.M_IMAGE_SKIPPED,)
+    page = ex.extract("s.pdf", raw, _reading()).pages[0]
+    assert _flat(page.text).count("SITEINSTRUCTION") == 1, page.text
+
+
+def test_a_picture_in_an_annotation_is_read():
+    """A RECEIVED stamp placed as a picture: rendered on the page, in neither its
+    text layer nor its content stream. It does not change the page's share."""
+    import fitz  # pymupdf
+
+    doc = fitz.open()
+    page = doc.new_page(width=_A4[0], height=_A4[1])
+    page.insert_text((40, 800), _STAMP, fontsize=12)
+    stamp = fitz.open()
+    face = stamp.new_page(width=300, height=60)
+    face.insert_text((10, 38), "RECEIPT 19 JULY 2024", fontsize=22)
+    page.add_stamp_annot(fitz.Rect(250, 100, 550, 160),
+                         stamp=face.get_pixmap(dpi=200).tobytes("png")).update()
+    raw = doc.tobytes()
+    assert _share(raw) == 0.0
+    assert ex.extract("a.pdf", raw).pages[0].notes == (ex.M_IMAGE_SKIPPED,)
+    page = ex.extract("a.pdf", raw, _reading()).pages[0]
+    # Two words of the date: the engine puts a stray mark between the parts.
+    assert _flat(page.text).count("19JULY") == 1 == _flat(page.text).count("RECEIPT"), page.text
+
+
+def test_a_short_wide_picture_of_two_lines_is_read_as_two_lines():
+    """The engine reads an image over 8 times as wide as high as ONE line of type,
+    which turned a two-line banner into nonsense. There is no size floor either."""
+    import fitz  # pymupdf
+
+    banner = fitz.open()
+    face = banner.new_page(width=400, height=42)
+    face.insert_text((10, 16), "NOTICE OF DELAY NUMBER FOURTEEN", fontsize=13)
+    face.insert_text((10, 34), "COMPLETION LATE BY 21 DAYS", fontsize=13)
+    doc = fitz.open()
+    page = doc.new_page(width=_A4[0], height=_A4[1])
+    page.insert_text((40, 800), _STAMP, fontsize=12)
+    page.insert_image(fitz.Rect(60, 60, 460, 102), stream=face.get_pixmap(dpi=200).tobytes("png"))
+    page = ex.extract("banner.pdf", doc.tobytes(), _reading()).pages[0]
+    flat = _flat(page.text)
+    assert flat.count("NOTICEOFDELAY") == 1 and flat.count("21DAYS") == 1, page.text
+
+
+def test_a_crop_is_padded_to_a_shape_the_engine_reads_and_a_flat_one_is_not_sent(monkeypatch):
+    import numpy as np
+
+    sent = []
+    monkeypatch.setattr(ex, "_ocr_array", lambda a: (sent.append(a), ("", []))[1])
+    for h, w in ((1, 900), (900, 2), (5, 5), (300, 400), (117, 1112)):
+        crop = np.zeros((h, w, 3), np.uint8)
+        assert ex._ocr_region(crop) == ("", [])
+        assert not sent, "a picture of one flat color was sent to the engine"
+        crop[0, 0] = 200
+        ex._ocr_region(crop)
+        out = sent.pop()
+        big, small = max(out.shape[:2]), min(out.shape[:2])
+        assert small >= ex._CROP_MIN_SIDE_PX and big <= ex._CROP_MAX_ASPECT * small, out.shape
+        y, x = (out.shape[0] - h) // 2, (out.shape[1] - w) // 2
+        assert (out[y:y + h, x:x + w] == crop).all()
+        assert int((out == 255).all(axis=2).sum()) == out.shape[0] * out.shape[1] - h * w
+
+
+def test_a_damaged_picture_is_marked_on_every_setting_and_retried_on_none():
+    """MuPDF passes over a picture it cannot load, so the page measured and
+    rendered as if it had none: NATIVE, no note. Nothing can read it, so the page
+    says evidence is missing, is not re-read, and is no failed OCR attempt."""
+    bad = _pdf_stream(b"/Type /XObject /Subtype /Image /Width 0 /Height 16 "
+                      b"/ColorSpace /DeviceGray /BitsPerComponent 8", b"x")
+    raw = _raw_pdf(b"q 400 0 0 400 100 200 cm /Im0 Do Q\n" + _TYPED, _IM0, {6: bad})
+    for opt in (ex.ExtractOptions(), _reading(), ex.ExtractOptions(ocr_enabled=False)):
+        got = ex.extract("bad.pdf", raw, opt)
+        assert got.pages[0].notes == (ex.M_IMAGE_DAMAGED,), got.notes
+        assert any(n.startswith(ex.M_IMAGE_DAMAGED) and n.endswith("page(s) 1")
+                   for n in got.notes), got.notes
+        assert not ex.has_transient_marker(" ".join(got.notes))
+        assert ex.ocr_yield([got]) == (0, 0)
+    # An error elsewhere in the page says nothing about its pictures.
+    typo = _raw_pdf(b"1 2 zz\n" + _TYPED, _IM0, {6: _gray_image()})
+    assert ex.extract("typo.pdf", typo, _reading()).notes == ()
+
+
+def test_a_picture_at_no_finite_position_is_unmeasured_not_absent(monkeypatch):
+    import fitz  # pymupdf
+
+    device = ex._image_draws_device()
+    monkeypatch.setattr(device, "_box", lambda self, ctm: (float("nan"), 0.0, 1.0, 1.0))
+    raw = _raw_pdf(b"q 400 0 0 400 100 200 cm /Im0 Do Q\n" + _TYPED, _IM0, {6: _gray_image()})
+    with fitz.open(stream=raw, filetype="pdf") as d, pytest.raises(ex.ExtractionError):
+        ex._pictures_shown(d[0])
+
+
+def test_a_page_mupdf_does_not_have_is_reported_as_failed(tmp_path):
+    raw = _two_pictures_page(tmp_path / "two_pictures.pdf")
+    assert ex._ocr_pdf_pages(raw, [7])[7].failed
+    assert ex._ocr_pdf_regions(raw, [7])[7].failed
+
+
+def test_a_caption_under_a_chart_is_not_named_as_repeating():
+    """D-51 round 4: a word's box starts above its ink, so a caption set close
+    under a chart touched the chart's region and named a page where nothing could
+    repeat. And a picture that yields no text repeats nothing."""
+    import fitz  # pymupdf
+
+    def named(picture: bytes, y: float) -> list[str]:
+        doc = fitz.open()
+        page = doc.new_page(width=_A4[0], height=_A4[1])
+        page.insert_image(fitz.Rect(60, 100, 535, 400), stream=picture, keep_proportion=False)
+        page.insert_text((70, y), "FIGURE 7 PLANNED AGAINST ACTUAL PROGRESS", fontsize=14)
+        return _repeat_notes(ex.extract("c.pdf", doc.tobytes(), _reading()))
+
+    buf = io.BytesIO()
+    _words_picture(["SITE INSTRUCTION 051"], size=(1240, 783)).save(buf, "PNG")
+    assert named(buf.getvalue(), 411.0) == []
+    assert len(named(buf.getvalue(), 390.0)) == 1  # the control: typed on the chart
+    from PIL import Image
+
+    blank = io.BytesIO()
+    Image.new("L", (400, 250), 235).save(blank, "PNG")
+    assert named(blank.getvalue(), 390.0) == []
 
 
 def test_many_small_pictures_that_add_up_are_skip_noted_and_read():
@@ -1307,7 +1546,8 @@ def test_every_draw_counts_even_the_same_image_drawn_twice_at_one_place():
 
     page = ex.extract("twice.pdf", twice).pages[0]
     assert page.notes == (ex.M_IMAGE_SKIPPED,)
-    assert ex.extract("once.pdf", once).pages[0].notes == ()
+    # Under 25%, and since D-77 named all the same.
+    assert ex.extract("once.pdf", once).pages[0].notes == (ex.M_IMAGE_SKIPPED,)
 
     layers = _raw_pdf(b"q 290 0 0 800 150 21 cm /Im0 Do Q q 290 0 0 800 150 21 cm /Im1 Do Q\n"
                       + _TYPED,
@@ -1348,10 +1588,11 @@ def test_an_image_used_only_as_a_soft_mask_is_not_a_drawn_image():
     with fitz.open(stream=raw, filetype="pdf") as d:
         assert ex._image_placements(d[0]) == []
         assert ex._page_image_share(d[0]) == (0.0, False)
-    for opt in (ex.ExtractOptions(), _reading()):
-        got = ex.extract("letter.pdf", raw, opt)
-        assert got.pages[0].kind is PageKind.NATIVE
-        assert got.pages[0].notes == () and got.notes == (), got.notes
+    # Not painted, so not a scan; but a fill can show words through a soft mask,
+    # so since D-60 it is a picture to read: the quick pass names the page.
+    got = ex.extract("letter.pdf", raw)
+    assert got.pages[0].kind is PageKind.NATIVE
+    assert got.pages[0].notes == (ex.M_IMAGE_SKIPPED,), got.notes
 
     photo = _pdf_stream(b"/Type /XObject /Subtype /Image /Width 16 /Height 16 "
                         b"/ColorSpace /DeviceGray /BitsPerComponent 8 /SMask 7 0 R",
@@ -1412,7 +1653,9 @@ def test_an_image_drawn_off_the_page_is_not_measured_and_one_half_off_is_clipped
 
 
 def _pairwise_union(boxes):
-    """61baefd's merge, verbatim in effect: the reference the sweep must equal."""
+    """61baefd's merge, verbatim in effect but for the gap touching boxes merge
+    across: the reference the sweep must equal."""
+    g = ex._MERGE_GAP_PT
     boxes = [b for b in boxes if b[2] > b[0] and b[3] > b[1]]
     merged = True
     while merged and len(boxes) > 1:
@@ -1420,7 +1663,8 @@ def _pairwise_union(boxes):
         out = []
         for b in boxes:
             for i, a in enumerate(out):
-                if a[0] < b[2] and b[0] < a[2] and a[1] < b[3] and b[1] < a[3]:
+                if (a[0] < b[2] + g and b[0] < a[2] + g
+                        and a[1] < b[3] + g and b[1] < a[3] + g):
                     out[i] = (min(a[0], b[0]), min(a[1], b[1]),
                               max(a[2], b[2]), max(a[3], b[3]))
                     merged = True

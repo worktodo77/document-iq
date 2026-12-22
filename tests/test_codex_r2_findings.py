@@ -363,7 +363,8 @@ def test_an_approval_whose_fingerprint_differs_is_refused():
     assert any("recognition configuration" in w for w in out.warnings), out.warnings
 
 
-def test_an_approval_given_against_pre_a24_recognition_is_refused():
+@pytest.mark.parametrize("reviewed_under", ["v1", "v2"])
+def test_an_approval_given_against_earlier_recognition_is_refused(reviewed_under):
     """A-24 changed what recognition READS -- a MIXED page's image text joined the
     text Tier 3 classifies -- without changing any argument to
     ``recognition_fingerprint``. So the fingerprint's format version moved,
@@ -374,12 +375,14 @@ def test_an_approval_given_against_pre_a24_recognition_is_refused():
     function under test. A test that asked the function for "the old value" would
     pass whatever the function did.
 
-    **It is the CURRENT recipe with the version set to v1**, so the version is
+    v2 -> v3 is the same case again: D-60 and D-77 changed which pictures are read.
+
+    **It is the CURRENT recipe with the earlier version**, so the version is
     the only part in which it differs from this run's fingerprint. A-25 added a
     part to the recipe, and a reference built from the pre-A-25 recipe then
     differed in two parts: with the version reverted to v1 it still differed,
     and the test passed a change it exists to catch (D-51 review, M20). The
-    same recipe with v2 must reproduce the function's value, or "only the
+    same recipe with v3 must reproduce the function's value, or "only the
     version differs" is an assumption rather than a fact.
     """
     import hashlib
@@ -404,23 +407,23 @@ def test_an_approval_given_against_pre_a24_recognition_is_refused():
         project_tokens=(), template_id=PROGRESS_REPORT.template_id,
         template_version=PROGRESS_REPORT.version, ocr_ran=True,
         skip_images_on_text_pages=False)
-    assert recipe("v2") == run_now, (
+    assert recipe("v3") == run_now, (
         "the test's recipe is not the function's, so it isolates nothing")
-    reviewed_before_a24 = recipe("v1")
-    assert reviewed_before_a24 != run_now, (
-        "the fingerprint did not move when A-24 changed what recognition reads")
+    reviewed_earlier = recipe(reviewed_under)
+    assert reviewed_earlier != run_now, (
+        "the fingerprint did not move when what recognition reads changed")
 
     label = "TABLE OF CONTENTS"
     span = SectionSpan(label, family_key(label, ()), RecognitionTier.OUTLINE,
                        1, 1, "the outline")
     approval = dataclasses.replace(
         _approval(()), family_id="table-of-contents",
-        recognition=reviewed_before_a24)
+        recognition=reviewed_earlier)
     out = apply_sections(
         _document(), (span,), template=PROGRESS_REPORT, approvals=(approval,),
         matter_root=approval.matter_root, project_tokens=(), recognition=run_now)
     assert out.drops == (), (
-        "an approval given against pre-A-24 recognition dropped pages")
+        "an approval given against earlier recognition dropped pages")
     assert any("recognition configuration" in w for w in out.warnings), out.warnings
 
 

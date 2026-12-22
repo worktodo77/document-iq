@@ -279,30 +279,32 @@ def test_the_time_beside_the_action_follows_the_image_setting(window) -> None:
     # still read, so the sentence that said only scans with NO typed text are
     # read is withdrawn; the thresholds are stated, because "scanned pages are
     # still read" was false for a stamped scan just under 90% and "the full
-    # reading" was false for a picture under a quarter of the page, which
-    # neither setting reads; and the 12-document timing (D-49) compared reading
+    # reading" was false while a picture under a quarter of the page was read by
+    # neither setting (D-77 ended that); and the 12-document timing (D-49) compared reading
     # every such picture with reading none, which is not what ticking the box
     # saves. D-51 round 3: picture areas are ADDED UP as drawn, so "cover" was
     # false for a picture drawn twice, and "a typed page" did not say that a
     # page under the text floor is OCR'd whole. D-58: typed text on a picture
     # that is read can appear twice, and the screen says so.
     for sentence in ("on a page that also has 40 or more characters of typed text, "
-                     "when the pictures add up to a quarter or more of the page",
+                     "whatever the size of the picture, and",
                      "lists every page it skipped as not read",
                      "Picture areas are added up as drawn, so a picture drawn twice "
                      "counts twice.",
                      "A scan whose pictures add up to 90% or more of its page is still "
                      "read, even with a typed stamp.",
-                     "Pictures adding up to less than a quarter of such a page are not "
-                     "read whether the box is ticked or not.",
                      "Where typed text lies on a picture that is read, its words can "
                      "appear twice in the text; nothing is left out.",
                      "On a timed sample of 12 documents",
-                     "about 3.4 times as long as reading none",
+                     "reading the larger pictures (a quarter of the page or more) "
+                     "made extraction about 3.4 times as long as reading none; "
+                     "reading the smaller ones too has not been timed",
                      "the saving on a whole matter has not been measured",
                      "Untick it to read those pictures before relying on the results."):
         assert sentence in help_text, sentence
-    for withdrawn in ("no typed text", "Scanned pages are still read",
+    # D-77: the size limit is gone, so no sentence may still state one.
+    for withdrawn in ("Pictures adding up to less than a quarter",
+                      "no typed text", "Scanned pages are still read",
                       "for the full reading", "cover a quarter", "image covers 90%",
                       "Pictures covering"):
         assert withdrawn not in help_text, withdrawn

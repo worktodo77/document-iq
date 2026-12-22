@@ -50,7 +50,7 @@ import os
 import re
 import sys
 import threading
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Sequence
 
@@ -118,7 +118,7 @@ _SCAN_MIN_IMAGE_SHARE = 0.90
 SCAN, read even by a run that skips the images on text pages (D-54).
 
 A text layer of ``_NATIVE_TEXT_FLOOR`` characters keeps a page off whole-page
-OCR, and images adding up to ``PHOTO_MIN_IMAGE_AREA_SHARE`` make it MIXED,
+OCR, and any picture (D-77) makes it MIXED,
 which a quick first pass (A-25, D-51) leaves unread. Together they let a typed
 stamp decide whether a scan was read: a full-page scan carrying an endorsement
 over the text floor came out NATIVE, its text the endorsement alone, while the
@@ -229,12 +229,29 @@ and came out NATIVE with no note on either setting; before the every-draw count
 the same page had carried :data:`M_IMAGE_UNREAD`. Whether its image holds words
 is not known, so the page says so. It keeps the prefix, so accounting counts it
 as evidence not in the corpus, and :func:`ocr_yield` leaves it out, because no
-OCR was attempted on it."""
+OCR was attempted on it.
+
+Since D-60 such a page is read whole whenever OCR can run, on either setting,
+and carries :data:`IMAGE_READ_WHOLE` instead. This marker is left for a run with
+OCR off or unavailable, and for a page that could not be read whole either."""
+
+M_IMAGE_DAMAGED = f"{M_IMAGE_UNREAD}: a picture is damaged and cannot be displayed"
+"""The page note on a page listing a picture MuPDF cannot load. The page renders
+without it, so no reading of the page can recover it, and a page read whole would
+have claimed nothing was lost. FINAL, and no OCR attempt, on every setting."""
+
+IMAGE_READ_WHOLE = "read whole because its pictures could not all be read separately"
+"""The phrase of the page note, and of the document note naming the pages, when
+the whole page was OCR'd in place of its picture regions (D-60).
+
+NOT an evidence marker: such a page cost reading time and lost nothing. The
+reason follows the phrase on the page."""
 
 IMAGE_TEXT_MAY_REPEAT = ("may repeat typed words of their text layer, read again "
                          "from image content under or over that text")
-"""The phrase of the document note naming MIXED pages whose text layer overlaps
-the image regions that were read (D-58).
+"""The phrase of the document note naming MIXED pages where a character of the
+text layer is centered inside an image region whose OCR returned text (D-58).
+A page read whole (D-60) is one such region.
 
 Region OCR reads each image region whole. Typed text lying on a picture (a
 letter on full-page stationery, a stamp on a scan, a searchable scan's OCR
@@ -279,6 +296,7 @@ FINAL_MARKERS: tuple[str, ...] = (
     # D-51 round 3. FINAL for the same reason as M_IMAGE_UNREAD: the same bytes
     # reach the same interpreter limit.
     M_IMAGE_UNMEASURED,
+    M_IMAGE_DAMAGED,
 )
 
 
@@ -312,19 +330,24 @@ def has_evidence_marker(text: str | None) -> bool:
     return has_transient_marker(text) or has_final_marker(text)
 
 
-# A-24 bounds, named and disclosed like every other bound in this module. A page
-# can legitimately carry hundreds of small images (a chart built from sprites, a
-# scanned form with per-field stamps), and one OCR call per image would make a
-# single pathological page cost more than the document. A region below
-# _MIXED_MIN_REGION_PX on either side is smaller than a legible glyph at 200 dpi.
-# Neither bound is silent: whatever they skip sets the page's evidence marker,
-# because "we knew there was image content and did not read it" is the exact
-# condition this amendment exists to disclose. The marker is set whether or not
-# another region of the page read: until D-51's third review round the page loop
-# looked at the failure only when nothing at all had been read, so a page with
-# 30 pictures read 24 of them and lost 6 under a clean MIXED status.
+# A page with more separate picture regions than this is read whole instead
+# (D-60): one OCR call per region would cost more than one over the page. It
+# bounds time and loses nothing. There is no lower size limit on a region.
 _MIXED_MAX_REGIONS = int(os.environ.get("DOCIQ_MIXED_MAX_REGIONS", "24"))
-_MIXED_MIN_REGION_PX = 8
+
+_MERGE_GAP_PT = 1.0
+"""Draws this close, in points, are one region. A scan stored as touching bands
+was read band by band and lost every line a band edge cut (D-51 round 4)."""
+
+_CROP_MAX_ASPECT = 4
+_CROP_MIN_SIDE_PX = 64
+"""What a crop is padded to, with white, before it is read.
+
+The engine skips text DETECTION on an image over 8 times as wide as it is high,
+or 30 pixels high or less, and reads all of it as one line of type. A two-line
+letterhead banner is such an image. In the other direction it scales the short
+side up to 736 pixels, so a tall sliver becomes an enormous one. Both limits are
+well inside the engine's."""
 
 # Merging image boxes into regions is exact up to this many distinct draws on a
 # page, and beyond it each box is first widened to a grid of
@@ -579,7 +602,7 @@ def ocr_yield(documents) -> tuple[int, int]:
     letterhead-and-chart pages would report a dead engine.
 
     **Nor** :data:`M_IMAGE_UNMEASURED`: a page whose image geometry could not be
-    interpreted was never sent to OCR either.
+    interpreted was never sent to OCR either. **Nor** :data:`M_IMAGE_DAMAGED`.
     """
     attempted = recovered = 0
     for doc in documents:
@@ -588,7 +611,8 @@ def ocr_yield(documents) -> tuple[int, int]:
             blank = any(n.startswith(M_OCR_BLANK) or n.startswith(M_OCR_PAGE)
                         or (n.startswith(M_IMAGE_UNREAD)
                             and not n.startswith(M_IMAGE_SKIPPED)
-                            and not n.startswith(M_IMAGE_UNMEASURED))
+                            and not n.startswith(M_IMAGE_UNMEASURED)
+                            and not n.startswith(M_IMAGE_DAMAGED))
                         for n in page.notes)
             if not (worked or blank):
                 continue
@@ -761,13 +785,13 @@ class _OcrPage:
     text: str = ""
     confs: tuple[float, ...] = ()
     failed: bool = False
-    # Region OCR only (A-24). ``regions`` is how many image regions the page
-    # has, ``unread`` how many of them were not read (past the region cap,
-    # under the size floor, or their OCR raised); ``failed`` is set whenever
-    # ``unread`` is, and on a page that could not be read at all.
-    regions: int = 0
-    unread: int = 0
-    # The page's text layer overlaps a region that was cropped (D-58).
+    """The page could not be read, or not even whole (D-60)."""
+    # Pages with a text layer only (A-24, D-60). ``whole`` says why the page was
+    # read whole and is empty when its regions accounted for every picture;
+    # ``raised`` counts regions whose OCR raised.
+    whole: str = ""
+    raised: int = 0
+    # A character of the text layer lies in a region that yielded text (D-58).
     text_on_image: bool = False
 
 
@@ -819,6 +843,9 @@ def _ocr_pdf_pages(raw: bytes, pages: list[int]) -> dict[int, _OcrPage]:
     pool = _ocr_page_pool()
     with fitz.open(stream=raw, filetype="pdf") as doc:
         idxs = [i for i in pages if 0 <= i < len(doc)]
+        # A page pypdf sees and MuPDF does not have cannot be rendered. It says
+        # so, where it used to come back as an empty page with no note.
+        out.update((i, _OcrPage(failed=True)) for i in pages if i not in idxs)
         for c0 in range(0, len(idxs), chunk_n):
             arrays: dict[int, object] = {}
             for i in idxs[c0:c0 + chunk_n]:
@@ -854,7 +881,7 @@ _IMAGE_DRAWS_DEVICE = None
 
 
 def _image_draws_device():
-    """The MuPDF device class :func:`_image_placements` runs a page through,
+    """The MuPDF device class :func:`_image_geometry` runs a page through,
     built on first use so importing this module does not import MuPDF."""
     global _IMAGE_DRAWS_DEVICE
     if _IMAGE_DRAWS_DEVICE is not None:
@@ -862,47 +889,69 @@ def _image_draws_device():
     import pymupdf.mupdf as mupdf
 
     class _ImageDraws(mupdf.FzDevice2):
-        """Records the device-space box of every image the page PAINTS.
+        """Records the device-space box of every image, in two lists.
+
+        ``painted`` is what the page's image SHARE is measured from:
 
         * ``fill_image`` and ``fill_image_mask`` (a stencil mask paints its
-          color through the image) are draws.
-        * Between ``begin_mask`` and ``end_mask`` the content is a SOFT MASK:
-          it shapes another object's transparency and paints nothing itself,
-          so an image drawn there is not a draw.
-        * Inside a tiling pattern the tile's content is replayed over the
+          color through the image) are draws;
+        * ``clip_image_mask`` is one too. A stencil mask filled with a shading
+          or a pattern arrives that way and never as ``fill_image_mask``, so a
+          scan stored like that measured as nothing (D-51 round 4). An image
+          with its own transparency arrives as that clip and then a
+          ``fill_image`` in the same box, and counts once;
+        * between ``begin_mask`` and ``end_mask`` the content is a SOFT MASK: it
+          shapes another object's transparency and is not painted itself;
+        * inside a tiling pattern the tile's content is replayed over the
           pattern's filled area, so an image in a tile is measured as that
           AREA, once per pattern fill, not as one tile.
+
+        ``shown`` is what has to be READ: all of those, and an image used as a
+        soft mask, because the fill that shows through one can be its words.
         """
 
         def __init__(self):
             super().__init__()
-            self.boxes: list[tuple[float, float, float, float]] = []
+            self.painted: list[tuple[float, float, float, float]] = []
+            self.shown: list[tuple[float, float, float, float]] = []
             self._mask_depth = 0
-            self._tiles: list[list] = []
+            self._tiles: list[list] = []  # [area, an image drew, one was painted]
+            self._clip = None
             self._unit = mupdf.FzRect(mupdf.FzRect.Fixed_UNIT)
             self.use_virtual_fill_image()
             self.use_virtual_fill_image_mask()
+            self.use_virtual_clip_image_mask()
             self.use_virtual_begin_mask()
             self.use_virtual_end_mask()
             self.use_virtual_begin_tile()
             self.use_virtual_end_tile()
 
-        def _draw(self, ctm):
-            if self._mask_depth:
-                return
+        def _box(self, ctm):
+            r = mupdf.ll_fz_transform_rect(self._unit.internal(), ctm)
+            return (min(r.x0, r.x1), min(r.y0, r.y1),
+                    max(r.x0, r.x1), max(r.y0, r.y1))
+
+        def _draw(self, box):
             if self._tiles:
                 self._tiles[0][1] = True  # the outermost pattern's area counts
+                self._tiles[0][2] = self._tiles[0][2] or not self._mask_depth
                 return
-            r = mupdf.ll_fz_transform_rect(self._unit.internal(), ctm)
-            self.boxes.append((min(r.x0, r.x1), min(r.y0, r.y1),
-                               max(r.x0, r.x1), max(r.y0, r.y1)))
+            self.shown.append(box)
+            if not self._mask_depth:
+                self.painted.append(box)
 
         def fill_image(self, ctx, image, ctm, alpha, color_params):
-            self._draw(ctm)
+            box, clip, self._clip = self._box(ctm), self._clip, None
+            if box != clip:
+                self._draw(box)
 
         def fill_image_mask(self, ctx, image, ctm, colorspace, color, alpha,
                             color_params):
-            self._draw(ctm)
+            self._draw(self._box(ctm))
+
+        def clip_image_mask(self, ctx, image, ctm, scissor):
+            self._clip = self._box(ctm)
+            self._draw(self._clip)
 
         def begin_mask(self, ctx, area, luminosity, colorspace, bc, color_params):
             self._mask_depth += 1
@@ -914,17 +963,16 @@ def _image_draws_device():
             # `area` is in pattern space; the tile's ctm takes it to the page.
             r = mupdf.ll_fz_transform_rect(area, ctm)
             self._tiles.append([(min(r.x0, r.x1), min(r.y0, r.y1),
-                                 max(r.x0, r.x1), max(r.y0, r.y1)), False])
+                                 max(r.x0, r.x1), max(r.y0, r.y1)), False, False])
             return 0  # not cached: run the tile's content once, so it is seen
 
         def end_tile(self, ctx):
-            area, drew = self._tiles.pop()
-            if not drew:
-                return
-            if self._tiles:
-                self._tiles[0][1] = True
-            elif not self._mask_depth:
-                self.boxes.append(area)
+            area, drew, painted = self._tiles.pop()
+            if not drew or self._tiles:
+                return  # a nested pattern already marked the outermost one
+            self.shown.append(area)
+            if painted and not self._mask_depth:
+                self.painted.append(area)
 
     _IMAGE_DRAWS_DEVICE = _ImageDraws
     return _ImageDraws
@@ -945,8 +993,9 @@ def _image_placements(page) -> list[tuple[float, float, float, float]]:
     content stream through :func:`_image_draws_device`, annotations excluded:
 
     * every image painted, inline images, images inside form XObjects and
-      stencil masks included, and the same image painted twice at the same place
-      is two draws -- the share that sums them is an upper bound on purpose;
+      stencil masks (however they are filled) included, and the same image
+      painted twice at the same place is two draws -- the share that sums them
+      is an upper bound on purpose;
     * NOT an image used only inside a soft mask, which paints nothing: counted,
       it made a typed letter over a faded background measure as a full-page
       scan;
@@ -959,30 +1008,85 @@ def _image_placements(page) -> list[tuple[float, float, float, float]]:
 
     An image that is listed but never painted puts nothing on the page and is
     not reported. **Raises** when MuPDF cannot interpret the page (for example
-    more than 2,046 nested graphics states); each caller decides what that
-    discloses, and the routing discloses it as :data:`M_IMAGE_UNMEASURED`.
+    more than 2,046 nested graphics states); the routing then reads the page
+    whole (D-60).
+
+    This is the measure the image SHARE is taken from. What a reading run has to
+    read is the wider list, :func:`_pictures_shown`.
     """
+    return _image_geometry(page)[0]
+
+
+def _pictures_shown(page) -> list[tuple[float, float, float, float]]:
+    """One box per picture the page SHOWS: the draws D-60 holds region OCR to.
+
+    Everything :func:`_image_placements` counts, and two things it leaves out: an
+    image used as a soft mask, and an image in an annotation or a form field (a
+    "RECEIVED" stamp placed as a picture). The rendering OCR reads shows both.
+    """
+    return _image_geometry(page)[1]
+
+
+def _damaged_pictures(page) -> int:
+    """How many pictures the page lists that MuPDF cannot load. Asked only of a
+    page whose reading met an error, because it loads each one.
+
+    MuPDF passes over one, reports an error and carries on, so the page measures
+    and renders as if the picture were not there. A picture whose data is merely
+    cut short still loads and is read as far as it goes."""
+    import fitz  # pymupdf
+
+    damaged = 0
+    for item in page.get_images(full=True):
+        try:
+            fitz.Pixmap(page.parent, item[0])
+        except Exception:
+            damaged += 1
+    return damaged
+
+
+def _image_geometry(page) -> tuple[list, list, int]:
+    """``(painted, shown, errors)``: two lists of boxes clipped to the page, and
+    how many errors MuPDF passed over. The one reading behind
+    :func:`_image_placements` and :func:`_pictures_shown`."""
+    import math
+
     import pymupdf.mupdf as mupdf
 
-    device = _image_draws_device()()
-    mupdf.fz_run_page_contents(mupdf.FzPage(page.this), device, mupdf.FzMatrix(),
-                               mupdf.FzCookie())
-    mupdf.fz_close_device(device)
+    this = mupdf.FzPage(page.this)
+    contents, extras = _image_draws_device()(), _image_draws_device()()
+    cookie = mupdf.FzCookie()
+    mupdf.fz_run_page_contents(this, contents, mupdf.FzMatrix(), cookie)
+    mupdf.fz_close_device(contents)
+    mupdf.fz_run_page_annots(this, extras, mupdf.FzMatrix(), cookie)
+    mupdf.fz_run_page_widgets(this, extras, mupdf.FzMatrix(), cookie)
+    mupdf.fz_close_device(extras)
     px0, py0, px1, py1 = page.rect
-    boxes: list[tuple[float, float, float, float]] = []
-    for x0, y0, x1, y1 in device.boxes:
-        x0, y0, x1, y1 = max(x0, px0), max(y0, py0), min(x1, px1), min(y1, py1)
-        if x1 > x0 and y1 > y0:
-            boxes.append((x0, y0, x1, y1))
-    return boxes
+
+    def clipped(boxes):
+        out = []
+        for box in boxes:
+            if not all(map(math.isfinite, box)):
+                # Every comparison with a NaN is false, so the clip below would
+                # drop the picture without a word. It is one we cannot measure.
+                raise ExtractionError("an image is drawn at no finite position")
+            x0, y0, x1, y1 = (max(box[0], px0), max(box[1], py0),
+                              min(box[2], px1), min(box[3], py1))
+            if x1 > x0 and y1 > y0:
+                out.append((x0, y0, x1, y1))
+        return out
+
+    return (clipped(contents.painted), clipped(contents.shown + extras.shown),
+            cookie.m_internal.errors)
 
 
 def _merge_boxes(boxes, page_rect) -> list[tuple[float, float, float, float]]:
-    """Union overlapping boxes until no two overlap, in reading order.
+    """Union boxes that overlap, or lie within :data:`_MERGE_GAP_PT` of each
+    other, until no two do, in reading order.
 
     The result is the finest partition whose bounding boxes are pairwise
-    disjoint, which does not depend on the order boxes are merged in, so any
-    algorithm that reaches it gives the same regions. The pairwise loop this
+    further apart than that, which does not depend on the order boxes are merged
+    in, so any algorithm that reaches it gives the same regions. The pairwise loop this
     replaces reached it in time quadratic in the number of draws (16 s for one
     image drawn 14,400 times on one page, D-51 round-3 review). This sweeps the
     boxes along one axis, merging each into the regions still open across it,
@@ -1024,9 +1128,9 @@ def _merge_boxes(boxes, page_rect) -> list[tuple[float, float, float, float]]:
 def _sweep_merge(boxes, axis: int):
     """One sweep of :func:`_merge_boxes` along ``axis`` (0 = x, 1 = y):
     ``(regions, merges made)``. A region leaves the open list once the sweep
-    has passed its far edge; one that grew afterwards can still overlap it,
-    which is why the caller sweeps again until a sweep makes no merge."""
-    lo, hi = axis, axis + 2
+    has passed its far edge by the gap; one that grew afterwards can still reach
+    it, which is why the caller sweeps again until a sweep makes no merge."""
+    lo, hi, g = axis, axis + 2, _MERGE_GAP_PT
     open_: list[tuple[float, float, float, float]] = []
     closed: list[tuple[float, float, float, float]] = []
     merges = 0
@@ -1034,14 +1138,15 @@ def _sweep_merge(boxes, axis: int):
         if open_:
             still = []
             for a in open_:
-                (still if a[hi] > b[lo] else closed).append(a)
+                (still if a[hi] + g > b[lo] else closed).append(a)
             open_ = still
         cur = b
         grew = True
         while grew:
             grew = False
             for k, a in enumerate(open_):
-                if a[0] < cur[2] and cur[0] < a[2] and a[1] < cur[3] and cur[1] < a[3]:
+                if (a[0] < cur[2] + g and cur[0] < a[2] + g
+                        and a[1] < cur[3] + g and cur[1] < a[3] + g):
                     cur = (min(a[0], cur[0]), min(a[1], cur[1]),
                            max(a[2], cur[2]), max(a[3], cur[3]))
                     del open_[k]
@@ -1053,32 +1158,43 @@ def _sweep_merge(boxes, axis: int):
 
 
 def _text_on_images(page, rects) -> bool:
-    """Whether any word of the page's text layer overlaps one of ``rects``
-    (D-58): region OCR reads such a region whole, typed words included, so the
-    page's text may carry those words twice.
+    """Whether a character of the page's text layer lies in one of ``rects``
+    (D-58): such a region is read whole, typed characters included, so the
+    page's text may carry them twice. The caller passes only the regions that
+    returned text; one that read nothing repeated nothing.
+
+    By the character's CENTER, not its word's box: that box starts at the font's
+    ascender, above the ink, so a caption just under a chart touched the chart's
+    region and named a page on which nothing could repeat (D-51 round 4).
 
     Visible and invisible (render mode 3) text alike: an invisible OCR layer
     lies over the scan it transcribes, so reading the scan reads its words.
-    When the words cannot be read the answer is True, so the page is named
+    When the characters cannot be read the answer is True, so the page is named
     rather than silently left out of the disclosure."""
+    if not rects:
+        return False
     try:
-        words = _content_textpage(page, 0).extractWORDS()
+        blocks = _content_textpage(page, 0).extractRAWDICT()["blocks"]
     except Exception:
         return True
-    for w in words:
-        x0, y0, x1, y1 = w[:4]
-        for r in rects:
-            if x0 < r[2] and r[0] < x1 and y0 < r[3] and r[1] < y1:
-                return True
+    for block in blocks:
+        for line in block.get("lines", ()):
+            for span in line["spans"]:
+                for ch in span["chars"]:
+                    x0, y0, x1, y1 = ch["bbox"]
+                    x, y = (x0 + x1) / 2, (y0 + y1) / 2
+                    if ch["c"].strip() and any(
+                            r[0] <= x <= r[2] and r[1] <= y <= r[3] for r in rects):
+                        return True
     return False
 
 
 def _pdf_image_rects(page) -> list[tuple[float, float, float, float]]:
-    """Every image placement's box on one page, merged and in reading order.
+    """Every picture's box on one page, merged and in reading order.
 
     Returns plain ``(x0, y0, x1, y1)`` tuples in the rendered page's
-    coordinates, from the :func:`_image_placements` draws. **Raises** when the
-    page cannot be interpreted, so the caller marks the page rather than
+    coordinates, from the :func:`_pictures_shown` draws. **Raises** when the
+    page cannot be interpreted, so the caller reads it whole rather than
     reading it as a page with no image (D-51 round-3 review: returning an empty
     list here dropped the page from region OCR with no note).
 
@@ -1098,7 +1214,7 @@ def _pdf_image_rects(page) -> list[tuple[float, float, float, float]]:
     byte-identical repeat runs. The full box is in the key, so two distinct
     boxes can never tie.
     """
-    return _merge_boxes(_image_placements(page), tuple(page.rect))
+    return _merge_boxes(_pictures_shown(page), tuple(page.rect))
 
 
 def _merge_image_text(native: str, image: str) -> str:
@@ -1153,8 +1269,10 @@ def _merge_image_lines(native: str, image: str) -> tuple[str, tuple[int, int] | 
             (head, len(image_lines)))
 
 
-def _ocr_pdf_regions(raw: bytes, pages: list[int]) -> dict[int, _OcrPage]:
-    """OCR only the IMAGE REGIONS of the given 0-based page indices (A-24).
+def _ocr_pdf_regions(raw: bytes, pages: list[int],
+                     unmeasured: frozenset[int] = frozenset()) -> dict[int, _OcrPage]:
+    """OCR only the IMAGE REGIONS of the given 0-based page indices (A-24), or
+    the whole page where those do not account for every picture (D-60).
 
     These are pages that already have a substantive text layer, so the
     whole-page pass would re-read glyphs the page already carries correctly and
@@ -1173,91 +1291,144 @@ def _ocr_pdf_regions(raw: bytes, pages: list[int]) -> dict[int, _OcrPage]:
     duplication loses nothing. The page is named in a document note instead
     (:data:`IMAGE_TEXT_MAY_REPEAT`), from ``text_on_image``.
 
-    **Every region not read is counted** in ``unread`` and sets ``failed``,
-    whether or not another region of the page read: past the region cap, under
-    the size floor, or its OCR raised. A page the routing measured image content
-    on whose regions cannot be found again is failed too, rather than skipped.
+    **D-60: one test decides.** When the regions have been read, every picture
+    the page shows must lie inside one that was read without an exception
+    (:func:`_every_picture_read`). If any does not, whatever the cause, the page
+    is OCR'd whole, as a scan is, and that reading is used instead. The causes
+    known today are named in ``whole`` for the note, but they decide nothing, so
+    a new way of drawing a picture costs reading time and never evidence. Two
+    cases skip straight to the whole page because no region could settle them:
+    pages in ``unmeasured``, and pages with more regions than the cap.
+
+    A region whose OCR raised is counted in ``raised`` even though the whole page
+    was then read, because a calm run would have read the regions: the caller
+    marks it transient and the walker reads the document again. ``failed`` means
+    the page could not be read whole either; what its regions gave is kept.
 
     **The page is rendered ONCE and sliced**, for the reason ``_band_tiles``
     records: a per-region ``get_pixmap`` clip re-decodes the page's embedded
     image every time, and on this corpus a page can be a 230 MB photograph.
     """
     import fitz  # pymupdf
-    import numpy as np
 
     out: dict[int, _OcrPage] = {}
     chunk_n = 16
     pool = _ocr_page_pool()
-    scale = 200.0 / 72.0  # _page_array renders at 200 dpi; PDF user space is pt
     with fitz.open(stream=raw, filetype="pdf") as doc:
         idxs = [i for i in pages if 0 <= i < len(doc)]
+        out.update((i, _OcrPage(failed=True)) for i in pages if i not in idxs)
         for c0 in range(0, len(idxs), chunk_n):
-            crops: dict[int, list] = {}
-            skipped: dict[int, int] = {}
-            regions: dict[int, int] = {}
-            on_image: dict[int, bool] = {}
+            plans: dict[int, tuple] = {}
             for i in idxs[c0:c0 + chunk_n]:
+                why, pictures, crops = "", [], []
                 try:
                     page = doc[i]
-                    rects = _pdf_image_rects(page)
-                    if not rects:
-                        # The routing measured image content here. Finding none
-                        # now is a disagreement between two readings, not a
-                        # page without pictures, and it is marked as one.
-                        out[i] = _OcrPage(failed=True)
-                        continue
-                    dropped = max(0, len(rects) - _MIXED_MAX_REGIONS)
                     arr = _page_array(page)
-                    h, w = arr.shape[:2]
-                    tiles = []
-                    cut = []
-                    for r in rects[:_MIXED_MAX_REGIONS]:
-                        x0 = max(0, min(w, int(round((r[0] - page.rect.x0) * scale))))
-                        y0 = max(0, min(h, int(round((r[1] - page.rect.y0) * scale))))
-                        x1 = max(0, min(w, int(round((r[2] - page.rect.x0) * scale))))
-                        y1 = max(0, min(h, int(round((r[3] - page.rect.y0) * scale))))
-                        if x1 - x0 < _MIXED_MIN_REGION_PX or y1 - y0 < _MIXED_MIN_REGION_PX:
-                            dropped += 1  # smaller than a legible glyph
-                            continue
-                        tiles.append(np.ascontiguousarray(arr[y0:y1, x0:x1]))
-                        cut.append(r)
-                    crops[i] = tiles
-                    skipped[i] = dropped
-                    regions[i] = len(rects)
-                    on_image[i] = _text_on_images(page, cut) if cut else False
                 except Exception:
                     out[i] = _OcrPage(failed=True)  # one bad page must not sink the doc
-            futs = {i: [pool.submit(_ocr_array, t) for t in tiles]
-                    for i, tiles in crops.items()}
-            for i, fs in futs.items():
-                texts: list[str] = []
-                confs: list[float] = []
-                raised = 0
-                for f in fs:
+                    continue
+                try:
+                    if i not in unmeasured:
+                        pictures = _pictures_shown(page)
+                        regions = _merge_boxes(pictures, tuple(page.rect))
+                        if len(regions) > _MIXED_MAX_REGIONS:
+                            why = f"it has {len(regions)} separate pictures"
+                        else:
+                            crops = [_cut(page, arr, r) for r in regions]
+                except Exception:
+                    pictures = []
+                if not pictures:
+                    # Unmeasured by the routing, or measured there and not here:
+                    # a disagreement, not a page without pictures.
+                    why = "its pictures could not be located"
+                plans[i] = (page, arr, pictures, why,
+                            [(box, pool.submit(_ocr_region, crop)) for box, crop in crops])
+
+            partial: dict[int, _OcrPage] = {}
+            whole = {}
+            for i, (page, arr, pictures, why, futs) in plans.items():
+                texts, confs, read, yielded, raised = [], [], [], [], 0
+                for box, fut in futs:
                     try:
-                        text, cs = f.result()
-                        if text.strip():
-                            texts.append(text)
-                        confs.extend(cs)
+                        text, cs = fut.result()
                     except Exception:
                         raised += 1
-                # `failed` is set when ANY region of the page could not be read,
-                # even if other regions on the same page read fine. An earlier
-                # draft wrote `failed and not texts`, which reported success
-                # whenever anything at all came back — so a page with one
-                # unreadable region among several lost it silently under a
-                # clean status. That is precisely the defect class A-24 exists
-                # to close, reintroduced one layer down, and it is recorded
-                # rather than quietly corrected because the first draft of the
-                # fix made the same mistake as the code it was fixing. The page
-                # loop in `_extract_pdf` then made the same mistake one layer up
-                # (it looked at `failed` only when no text came back), found by
-                # D-51's third review round.
-                unread = raised + skipped.get(i, 0)
-                out[i] = _OcrPage(text="\n".join(texts), confs=tuple(confs),
-                                  failed=unread > 0, regions=regions.get(i, 0),
-                                  unread=unread, text_on_image=on_image.get(i, False))
+                        continue
+                    read.append(box)
+                    confs.extend(cs)
+                    if text.strip():
+                        texts.append(text)
+                        yielded.append(box)
+                if not why and not _every_picture_read(pictures, read):
+                    why = (f"reading {raised} of {len(futs)} picture region(s) failed"
+                           if raised else "a picture lay outside every region read")
+                partial[i] = _OcrPage(text="\n".join(texts), confs=tuple(confs), whole=why,
+                                      raised=raised,
+                                      text_on_image=_text_on_images(page, yielded))
+                if why:
+                    whole[i] = pool.submit(_ocr_array, arr)
+            for i, got in partial.items():
+                if i in whole:
+                    try:
+                        text, cs = whole[i].result()
+                    except Exception:
+                        got = replace(got, failed=True)
+                    else:
+                        if text.strip():  # else keep whatever the regions gave
+                            page = plans[i][0]
+                            got = replace(got, text=text, confs=tuple(cs),
+                                          text_on_image=_text_on_images(
+                                              page, [tuple(page.rect)]))
+                out[i] = got
     return out
+
+
+def _cut(page, arr, region) -> tuple[tuple[float, float, float, float], object]:
+    """``(box, crop)``: ``region`` cut from the page's rendering ``arr``, and the
+    box in page coordinates that the crop really covers. Rounded outward, a pixel
+    past the edge, so a crop that was read holds all of its pictures."""
+    import math
+
+    import numpy as np
+
+    h, w = arr.shape[:2]
+    rect = page.rect
+    sx, sy = w / rect.width, h / rect.height
+    x0 = max(0, math.floor((region[0] - rect.x0) * sx) - 1)
+    y0 = max(0, math.floor((region[1] - rect.y0) * sy) - 1)
+    x1 = min(w, math.ceil((region[2] - rect.x0) * sx) + 1)
+    y1 = min(h, math.ceil((region[3] - rect.y0) * sy) + 1)
+    return ((rect.x0 + x0 / sx, rect.y0 + y0 / sy, rect.x0 + x1 / sx, rect.y0 + y1 / sy),
+            np.ascontiguousarray(arr[y0:y1, x0:x1]))
+
+
+def _every_picture_read(pictures, read) -> bool:
+    """D-60's test: whether each box of ``pictures`` lies inside one of ``read``."""
+    eps = 1e-3  # points; floating-point error only
+    return all(any(r[0] - eps <= p[0] and r[1] - eps <= p[1]
+                   and p[2] <= r[2] + eps and p[3] <= r[3] + eps for r in read)
+               for p in pictures)
+
+
+def _ocr_region(crop) -> tuple[str, list[float]]:
+    """:func:`_ocr_array` for one crop, in a shape the engine reads properly.
+
+    A crop of one flat color holds no words, and rules and spacers are that. The
+    rest are centered on white until no side is under :data:`_CROP_MIN_SIDE_PX`
+    or a :data:`_CROP_MAX_ASPECT`-th of the other. White, not more of the page:
+    the neighboring typed text would be read a second time."""
+    import numpy as np
+
+    if (crop == crop[0, 0]).all():
+        return "", []
+    h, w = crop.shape[:2]
+    least = max(_CROP_MIN_SIDE_PX, -(-max(h, w) // _CROP_MAX_ASPECT))
+    if h < least or w < least:
+        canvas = np.full((max(h, least), max(w, least), crop.shape[2]), 255, crop.dtype)
+        y, x = (canvas.shape[0] - h) // 2, (canvas.shape[1] - w) // 2
+        canvas[y:y + h, x:x + w] = crop
+        crop = canvas
+    return _ocr_array(crop)
 
 
 # ---------------------------------------------------------------------------
@@ -1762,13 +1933,14 @@ def _page_image_share(page) -> tuple[float, bool]:
     decides for Tier 3.
     """
     boxes = _image_placements(page)
-    if not boxes:
-        return 0.0, False
+    return _summed_share(page, boxes), bool(boxes)
+
+
+def _summed_share(page, boxes) -> float:
     page_area = abs(page.rect.get_area())
     if page_area <= 0:
-        return 0.0, True
-    covered = sum((x1 - x0) * (y1 - y0) for x0, y0, x1, y1 in boxes)
-    return min(covered / page_area, 1.0), True
+        return 0.0
+    return min(sum((x1 - x0) * (y1 - y0) for x0, y0, x1, y1 in boxes) / page_area, 1.0)
 
 
 def pdf_spans(
@@ -1901,17 +2073,16 @@ def _extract_pdf(raw: bytes, opt: ExtractOptions) -> tuple[list[PageRecord], lis
     # acceptance corpus before this existed: 3,573 pages, 20.15% of the
     # production, 290 of 298 documents.
     #
-    # The threshold is Tier 3's own PHOTO_MIN_IMAGE_AREA_SHARE, not a second
-    # bound invented here. Tier 3 already looks at these pages and calls them
-    # "Photograph / figure page — 60% of the page covered by an image". Two
-    # subsystems reading one page disagreed and the one that was right ran
-    # second; agreeing with it is the fix, and a separate constant would only
-    # let them drift apart again.
+    # ANY picture beside a text layer makes a page MIXED, whatever its size
+    # (D-77). A-24 took Tier 3's 25% share as the threshold, and a notice pasted
+    # at 16% of a page was then lost on every setting with no note. The share
+    # still decides which pages a quick pass reads as scans (D-54).
     region_by_page: dict[int, _OcrPage] = {}
     routed = set(need)
     mixed: list[int] = []
     scans: set[int] = set()
     unmeasured: list[int] = []
+    damaged: list[int] = []
     try:
         import fitz  # pymupdf
 
@@ -1927,35 +2098,35 @@ def _extract_pdf(raw: bytes, opt: ExtractOptions) -> tuple[list[PageRecord], lis
                 try:
                     if i >= _geom.page_count:
                         raise IndexError(i)
-                    share, has_image = _page_image_share(_geom[i])
+                    page = _geom[i]
+                    painted, shown, errors = _image_geometry(page)
+                    if errors and _damaged_pictures(page):
+                        damaged.append(i)
+                    if not shown:
+                        continue
+                    share = _summed_share(page, painted)
                 except Exception:
                     unmeasured.append(i)
                     continue
-                if has_image and share >= PHOTO_MIN_IMAGE_AREA_SHARE:
-                    mixed.append(i)
-                    if share >= _SCAN_MIN_IMAGE_SHARE:
-                        scans.add(i)  # D-54: a scan, whatever its stamp says
+                mixed.append(i)
+                if share >= _SCAN_MIN_IMAGE_SHARE:
+                    scans.add(i)  # D-54: a scan, whatever its stamp says
     except Exception as exc:
         # Geometry is how this page class is FOUND. If it cannot be measured we
         # do not know whether any page carries unread image content, and saying
         # nothing is the failure mode this amendment exists to close.
         notes.append(f"{M_IMAGE_UNREAD}: image geometry could not be measured "
                      f"({sanitize_message(str(exc))})")
-    if unmeasured:
-        notes.append(f"{M_IMAGE_UNMEASURED} on {len(unmeasured)} page(s) beside "
-                     f"their text layer, so whether they carry image content "
-                     f"that was not read is not known: page(s) "
-                     + ", ".join(str(i + 1) for i in unmeasured))
+    if damaged:
+        notes.append(f"{M_IMAGE_DAMAGED} on {len(damaged)} page(s) with a text layer: "
+                     f"page(s) " + ", ".join(str(i + 1) for i in damaged))
     skipped: frozenset[int] = frozenset()
-    if mixed:
-        # "images whose drawn areas add up to", not "image content covering":
-        # the share is the SUM over every image the page draws, overlaps and
-        # repeated draws included (`_page_image_share`), not the area it shows.
+    if mixed or unmeasured:
         if not opt.ocr_enabled:
-            notes.append(f"{M_IMAGE_UNREAD}: {len(mixed)} page(s) carry images "
-                         f"whose drawn areas add up to "
-                         f"{PHOTO_MIN_IMAGE_AREA_SHARE:.0%} or more of the page "
-                         f"beside their text layer; OCR disabled")
+            if mixed:
+                notes.append(f"{M_IMAGE_UNREAD}: {len(mixed)} page(s) carry pictures "
+                             f"beside their text layer; OCR disabled: page(s) "
+                             + ", ".join(str(i + 1) for i in mixed))
         else:
             if opt.skip_images_on_text_pages:
                 # A-25 (D-51): a quick first pass leaves these images unread ON
@@ -1971,24 +2142,37 @@ def _extract_pdf(raw: bytes, opt: ExtractOptions) -> tuple[list[PageRecord], lis
                 skipped = frozenset(i for i in mixed if i not in scans)
                 if skipped:
                     notes.append(
-                        f"{M_IMAGE_UNREAD}: {len(skipped)} page(s) carry images "
-                        f"whose drawn areas add up to "
-                        f"{PHOTO_MIN_IMAGE_AREA_SHARE:.0%} or more of the page "
+                        f"{M_IMAGE_UNREAD}: {len(skipped)} page(s) carry pictures "
                         f"beside their text layer, left unread because this run "
                         f"skips pictures beside a text layer (a page whose drawn "
                         f"image areas add up to {_SCAN_MIN_IMAGE_SHARE:.0%} or "
                         f"more is read as a scan): page(s) "
                         + ", ".join(str(i + 1) for i in sorted(skipped)))
             read = [i for i in mixed if i not in skipped]
-            if read and not ocr_available():
-                notes.append(f"{M_IMAGE_UNREAD}: {len(read)} page(s) carry an image "
-                             f"beside their text layer and OCR is unavailable: "
-                             f"{ocr_models_present()[1]}")
-            elif read:
+            # An unmeasured page is read whole on either setting (D-60): it may
+            # be a scan, and only a picture KNOWN to be beside text is skipped.
+            wanted = sorted({*read, *unmeasured})
+            if not ocr_available():
+                if read:
+                    notes.append(f"{M_IMAGE_UNREAD}: {len(read)} page(s) carry a picture "
+                                 f"beside their text layer and OCR is unavailable "
+                                 f"({ocr_models_present()[1]}): page(s) "
+                                 + ", ".join(str(i + 1) for i in read))
+            elif wanted:
                 try:
-                    region_by_page = _ocr_pdf_regions(raw, read)
+                    region_by_page = _ocr_pdf_regions(raw, wanted, frozenset(unmeasured))
                 except Exception as exc:
-                    notes.append(f"{M_IMAGE_UNREAD}: {sanitize_message(str(exc))}")
+                    # TRANSIENT, as the whole-page pass's own failure is, so the
+                    # walker tries the document again (D-51 round 4).
+                    notes.append(f"{M_OCR_DOC} (pictures on {len(wanted)} page(s) with "
+                                 f"a text layer): {sanitize_message(str(exc))}")
+    unmeasured_pages = frozenset(i for i in unmeasured
+                                 if i not in region_by_page or region_by_page[i].failed)
+    if unmeasured_pages:
+        notes.append(f"{M_IMAGE_UNMEASURED} on {len(unmeasured_pages)} page(s) beside "
+                     f"their text layer, so whether they carry image content "
+                     f"that was not read is not known: page(s) "
+                     + ", ".join(str(i + 1) for i in sorted(unmeasured_pages)))
 
     # --- D-25: the stamp gets its own recognition, where it can help --------
     # Only pages DocIQ actually OCR'd, and only those whose ordinary reading
@@ -2014,15 +2198,17 @@ def _extract_pdf(raw: bytes, opt: ExtractOptions) -> tuple[list[PageRecord], lis
     n_ocr_blank = 0
     n_footer_recovered = 0
     n_mixed = 0
-    n_region_failed = 0
-    n_region_blank = 0
+    region_failed: list[int] = []
+    region_blank: list[int] = []
+    read_whole: list[int] = []
     may_repeat: list[int] = []
-    unmeasured_pages = frozenset(unmeasured)
     for i in range(n):  # strictly by index — never by OCR completion order
         text, kind, confs = native[i], PageKind.NATIVE, None
         page_notes: tuple[str, ...] = ()
         if i in unmeasured_pages:
             page_notes = (M_IMAGE_UNMEASURED,)
+        if i in damaged:
+            page_notes = page_notes + (M_IMAGE_DAMAGED,)
         image_span: tuple[int, int] | None = None
         got = ocr_by_page.get(i)
         if got is not None:
@@ -2066,28 +2252,30 @@ def _extract_pdf(raw: bytes, opt: ExtractOptions) -> tuple[list[PageRecord], lis
                 n_mixed += 1
                 if region.text_on_image:
                     may_repeat.append(i)
-                if region.failed:
-                    # Some regions read and some did not (past the region cap,
-                    # under the size floor, or their OCR raised). Looked at on
-                    # its own: behind the branch above, the lost regions went
-                    # unmarked whenever another region read (D-51 round 3).
+            if region.failed:
+                # Pictures we know of, or could not rule out, and could not read
+                # even whole. TRANSIENT, as for a scan that will not rasterize:
+                # filed as final, a failure under load was never tried again
+                # (D-51 round 4). Whatever some regions gave is kept above.
+                page_notes = page_notes + (f"{M_OCR_PAGE} to rasterize or read",)
+                region_failed.append(i)
+            elif region.whole:
+                page_notes = page_notes + (f"{IMAGE_READ_WHOLE}: {region.whole}",)
+                read_whole.append(i)
+                if region.raised:
+                    # Nothing is missing, but a calm run reads the regions, so
+                    # the walker has to try this document again.
                     page_notes = page_notes + (
-                        f"{M_IMAGE_UNREAD}: {region.unread} of {region.regions} "
-                        f"image region(s) of this page",)
-                    n_region_failed += 1
-            elif region.failed:
-                # We knew there was image content, tried to read it, and could
-                # not. That is an evidence gap and it says so on the page.
-                page_notes = page_notes + (M_IMAGE_UNREAD,)
-                n_region_failed += 1
-            else:
+                        f"{M_OCR_PAGE} on {region.raised} picture region(s); the "
+                        f"whole page was read instead",)
+            if not region.failed and not region.text.strip():
                 # Read, and there was no text in it. That is a COMPLETE answer,
                 # not a gap — a site photograph carries no words — so it gets a
                 # counted disclosure rather than an evidence marker. Marking it
                 # would flag every genuine photograph in the production as lost
                 # evidence, and a warning that fires on the normal case teaches
                 # an operator to stop reading warnings.
-                n_region_blank += 1
+                region_blank.append(i)
         if i in skipped:
             # A-25: the page stays NATIVE and says, on the page, why its image
             # is not in the text.
@@ -2134,16 +2322,21 @@ def _extract_pdf(raw: bytes, opt: ExtractOptions) -> tuple[list[PageRecord], lis
                      f"placed after the text layer's opening lines, and are never "
                      f"read for Bates stamps (page kind 'mixed')")
     if may_repeat:
-        # D-58: disclosed, not marked. Nothing is missing from these pages.
+        # D-58: disclosed, not marked. It speaks of repetition only; the notes
+        # below say whether anything is missing.
         notes.append(f"{len(may_repeat)} page(s) {IMAGE_TEXT_MAY_REPEAT} "
-                     f"(nothing is left out; D-58): page(s) "
+                     f"(D-58): page(s) "
                      + ", ".join(str(i + 1) for i in may_repeat))
-    if n_region_failed:
-        notes.append(f"{M_IMAGE_UNREAD}: {n_region_failed} page(s) carry image "
-                     f"content that could not be rasterized or read, in whole or "
-                     f"in part")
-    if n_region_blank:
-        notes.append(f"{n_region_blank} page(s) carried image content that was "
+    if read_whole:
+        # D-60: disclosed, not marked. Time was spent and nothing was lost.
+        notes.append(f"{len(read_whole)} page(s) {IMAGE_READ_WHOLE} (D-60): page(s) "
+                     + ", ".join(str(i + 1) for i in read_whole))
+    if region_failed:
+        notes.append(f"{M_OCR_PAGE} on {len(region_failed)} page(s) that carry a text "
+                     f"layer; the text layer is kept and their pictures were not all "
+                     f"read: page(s) " + ", ".join(str(i + 1) for i in region_failed))
+    if region_blank:
+        notes.append(f"{len(region_blank)} page(s) carried image content that was "
                      f"read and contained no text")
     if n_footer_recovered:
         # Disclosed, like every other bound in this module: an operator can see

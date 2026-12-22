@@ -676,9 +676,9 @@ class RunRequest:
 
     skip_images_on_text_pages: bool = SKIP_IMAGES_ON_TEXT_PAGES_DEFAULT
     """The setup screen's quick-pass switch (A-25, D-51): leave unread the images
-    on a page that also carries typed text when their drawn areas add up to 25%
-    or more of it, though not when they add up to 90% or more, which is read as
-    a scan (D-54).
+    on a page that also carries typed text, whatever their size (D-77), though
+    not when their drawn areas add up to 90% or more of it, which is read as a
+    scan (D-54).
     Ticked unless the operator unticks it. :func:`config_from` copies it into
     the run configuration, so it is hashed into the run identity rather than
     held by an adapter."""

@@ -316,10 +316,15 @@ read exactly as a reading run reads it, MIXED with D-49's locator rule, however
 long the typed stamp in its text layer is. Without the exception an endorsement
 over the text floor decided that a full-page scan went unread. D-54 needed no
 new contract input: the setting is the same field with the same meaning, and
-what it skips changed inside this unreleased 2.3.0. Neither setting reads images
-adding up to less than 25% of a page whose text layer reaches the text floor;
-that is A-24's threshold, and no note names such a page. (A page under the
-floor is OCR'd whole by either setting, pictures included.)
+what it skips changed inside this unreleased 2.3.0. (A page under the text floor
+is OCR'd whole by either setting, pictures included.)
+
+**Superseded in part by Alex's rulings D-60 and D-77**, still inside the
+unreleased 2.3.0. The 25% threshold above is withdrawn for reading: a picture of
+any size beside a text layer makes the page one that a reading run reads and a
+quick pass skips and names. And region OCR counts only when every picture the
+page shows lies inside a region that was read; otherwise the page is OCR'd
+whole, its text layer kept, and a note says so.
 
 Also inside the unreleased 2.3.0, from D-51's second and third review rounds
 and Alex's ruling D-58: A-24's region OCR reads each image region whole, so
@@ -1145,14 +1150,17 @@ def recognition_fingerprint(
     recognition would match and be applied, silently, to a different set of
     pages. With it, that approval is refused and the operator reviews it again.
     This is the one input that is a property of the code rather than of the run,
-    which is why it is a version and not an argument.
+    which is why it is a version and not an argument. v3 is rulings D-60 and D-77:
+    pictures of every size are read, and a page whose pictures cannot all be read
+    separately is read whole, so again the same arguments can place a page
+    differently and an approval given under v2 is reviewed again.
 
     **Whether the images on text pages were read is an argument, and a REQUIRED
     one** (A-25, D-51). Skipping them changes the text recognition reads the way
     turning OCR off does, and it has no default because a call site that never
     thought about it would otherwise mint the fingerprint of some other run. It
     is normalized here rather than at each call site: with OCR off no image is
-    read either way, so both values give one fingerprint. The version stays v2 —
+    read either way, so both values give one fingerprint. The version did not move for A-25 —
     it is reserved for what the CODE reads, and this is a property of the run —
     but the added part still moved every fingerprint once, so an approval given
     before A-25 is refused and reviewed again.
@@ -1162,7 +1170,7 @@ def recognition_fingerprint(
     contain, so `("A","B|C")` and `("A|B","C")` cannot collide.
     """
     parts = (
-        "v2",
+        "v3",
         ",".join(canonical_tokens(project_tokens)),
         template_id or "",
         template_version or "",
@@ -1213,9 +1221,8 @@ reading on; the whole-corpus cost is not measured. A run therefore takes a quick
 first pass unless the operator turns the reading on, and every page this setting
 leaves unread says so. A page whose drawn image areas add up to 90% or more --
 a scan, even one carrying a typed stamp -- is read even in the quick pass
-(D-54). Images adding up to less than 25% of a page whose text layer reaches
-the extractor's text floor are under A-24's threshold and are read, and named,
-by neither setting.
+(D-54). The picture's size does not matter (D-77); that timing predates D-77, and
+reading the smaller pictures too has not been timed.
 
 **One constant, read by every record that declares a default.** :class:`RunConfig`,
 ``dociq.ingest.extract.ExtractOptions`` and the GUI's ``RunRequest`` each take
@@ -1331,8 +1338,8 @@ class RunConfig:
     :func:`recognition_fingerprint` input for the reason whether OCR ran is.
     ``True`` does not skip a page whose drawn image areas add up to 90% or more
     (``_SCAN_MIN_IMAGE_SHARE`` in the extractor, D-54): that page is read either
-    way. Neither value reads images adding up to less than 25% of a page whose
-    text layer reaches the extractor's text floor.
+    way, and so is a page whose pictures could not be measured (D-60). Pictures
+    of every size are covered (D-77).
 
     **What** ``dociq.pipeline.run`` **records** is the value the run was given,
     forced to ``True`` when OCR is DISABLED, as it stamps the OCR engine: a run

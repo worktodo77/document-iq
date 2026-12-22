@@ -1695,7 +1695,7 @@ because the page was counted. Counted is not read.
 
 * **Routing** reads image geometry against Tier 3's own
   `PHOTO_MIN_IMAGE_AREA_SHARE`, not a second bound, and OCRs only the image
-  regions. **Corrected 2026-09-14 (D-51's second and third review rounds and
+  regions (*superseded by D-60 and D-77; see "Bounds, disclosed" below*). **Corrected 2026-09-14 (D-51's second and third review rounds and
   Alex's ruling D-58, inside the unreleased 2.3.0):** this bullet said the image
   regions meant "a text layer is never read twice", and that was false. An image
   lying under or over the text layer (a letter on full-page stationery, a stamp
@@ -1739,12 +1739,39 @@ because the page was counted. Counted is not read.
 
 ### Bounds, disclosed
 
-At most `DOCIQ_MIXED_MAX_REGIONS` (24) image regions are read per page, and a
-region under 8 pixels on either side is not read. Whatever either bound skips sets
-the page's `M_IMAGE_UNREAD` marker, and so does a region whose OCR raised,
-**whether or not another region of the page was read** (corrected 2026-09-14,
-D-51's third review round: the page loop looked at the failure only when nothing
-had been read, so a page read 24 of its 30 pictures under a clean MIXED status).
+**Rewritten 2026-12-21 under Alex's rulings D-60 and D-77**, still inside the
+unreleased 2.3.0. *Withdrawn: the 25% routing threshold, the 8-pixel size floor,
+and the `M_IMAGE_UNREAD` marker for regions past the cap, under the floor or whose
+OCR raised.*
+
+* **Every picture counts, whatever its size (D-77)**, including one used as a soft
+  mask or placed in an annotation or form field, which the rendering shows.
+  `PHOTO_MIN_IMAGE_AREA_SHARE` still labels pages for Tier 3 and no longer decides
+  what is read.
+* **One test decides whether region OCR counts (D-60):** every picture the page
+  shows must lie inside a region that was read without an exception. If one does
+  not, for any reason, the page is OCR'd whole, the text layer is kept beside the
+  result, and the page and document notes say so (`IMAGE_READ_WHOLE`, not an
+  evidence marker). More than `DOCIQ_MIXED_MAX_REGIONS` (24) regions, and geometry
+  that cannot be measured, go straight to the whole page, the latter on the quick
+  pass too.
+* **A region whose OCR raised** also carries the transient `M_OCR_PAGE`, so the
+  walker reads the document again. A page that cannot be read whole either keeps
+  its text layer and carries the same marker.
+* **Pictures within one point of each other are one region**, so a scan stored as
+  bands keeps the lines a band edge cuts. Crops are padded with white to a shape the
+  engine does not mistake for a single line of type.
+* **A stencil mask filled with a shading or pattern** is measured and read.
+* **A damaged picture** that MuPDF cannot load is marked `M_IMAGE_DAMAGED` on every
+  setting: the page renders without it, so no reading can recover it.
+* **The recognition fingerprint moves v2 → v3**, because what recognition reads
+  moved. An approval given earlier is refused and reviewed again.
+
+Known limits. The added OCR time is not measured. Words drawn as vector outlines are
+not a picture and are not read. A picture whose data is cut short is read as far as
+it displays, unmarked. A name the page draws that its resources do not define is not
+reported.
+
 A region that is read and holds no text is counted in a document note rather than
 marked: a site photograph has no words, and a warning that fires on the normal
 case teaches an operator to stop reading warnings. Merging draws into regions is
@@ -1814,9 +1841,10 @@ identifies a run could say which one it was.
   tiles that each cover under 25%, and with text layers under, at and far over the
   text floor; what it reaches on the acceptance corpus is D-54's census in the
   decision register. D-54 needs no new contract input: the setting is unchanged,
-  and what it skips changed inside the unreleased 2.3.0. Images adding up to under
-  25% of a page whose text layer reaches the text floor are read by neither
-  setting and named by no note (a page under the floor is OCR'd whole).
+  and what it skips changed inside the unreleased 2.3.0. **Since D-77
+  (2026-12-21) the 25% above no longer applies:** a picture of any size beside a
+  text layer is skipped and named by the quick pass and read by a reading run. A
+  page whose pictures cannot be measured is read whole on either setting (D-60).
   A skipped page stays NATIVE and carries `M_IMAGE_SKIPPED`,
   which begins with `M_IMAGE_UNREAD`. The document note counts and names every
   skipped page, because page notes do not reach the processing log. It is a
@@ -1830,8 +1858,9 @@ identifies a run could say which one it was.
   evidence not in the corpus, with the reason in the note. No accounting category
   is added: how the screen tells a choice from a failure is D-52's decision.
 * **Recognition.** A required fingerprint argument, normalized inside: images
-  count as read only when OCR ran and the run did not skip. The version stays v2,
-  which is reserved for what the code reads, but the added part moved every
+  count as read only when OCR ran and the run did not skip. A-25 did not move the
+  version, which is reserved for what the code reads (D-60 and D-77 later did, to
+  v3), but the added part moved every
   fingerprint once, so every earlier approval is refused and reviewed again.
   `set_omission` takes the setting of the run the operator reviewed, read off that
   run's request. Stage 4's refusal names the setting among what can differ.
@@ -1858,10 +1887,10 @@ identifies a run could say which one it was.
 The time estimate comes from runs that read no image on any page with a text
 layer. That is closest to a run that skips them, but not the same: the quick pass
 still reads stamped scans whose drawn image areas add up to 90% or more of the
-page (D-54), so over a production of them the estimate may be low, by an amount
+page (D-54) and pages whose pictures cannot be measured (D-60), so over a production of them the estimate may be low, by an amount
 not measured. Region OCR reads each image region whole, so typed text lying on an
-image may appear twice in the page's text (D-58); the pages where the text layer
-overlaps a region that was read are named in a document note, and image content
+image may appear twice in the page's text (D-58); the pages where a character of the
+text layer lies in a region that returned text are named in a document note, and image content
 under the text layer is read like the rest of its region. A run that reads the
 images gets no
 estimate with OCR on. The determinism proof repeats a READING run only; the skipping default is
