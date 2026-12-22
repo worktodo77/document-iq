@@ -1915,3 +1915,34 @@ the check was not run. The digest is outside the byte-identical claim, so the sh
 its name, SHA-256 and item count go in the log's `run` section. No contract type changes, so
 `CONTRACT_VERSION` stays 2.4.0. Choosing a different matter folder clears the sheet. The three groups, the
 four-character minimum and the column names are the build's decisions, not Alex's rulings.
+
+## A-34 — every run reads every file again, changed or not
+
+**Raised by:** Alex's rulings D-78 of 2026-12-20 (reuse an unchanged file's extraction) and D-93 of
+2026-12-21 (any reading change stops reuse).
+**Status:** RAISED on `build/reuse-1`. Flipped to APPLIED in the commit after the one that lands it.
+
+A completed run now saves what it read in `<output>/.dociq/extracted.jsonl`. The next run into the same
+output folder uses a file's saved records when all of these hold, and reads the file again otherwise:
+
+- the **reading key** is unchanged: the contract version, the reading settings, and a fingerprint of the
+  reading code's compiled modules, its libraries' versions and the Python version;
+- the file is at the same relative path with the same SHA-256 (every file is still hashed on every run);
+- the saved line matches its own checksum.
+
+The settings half of the key is the run identity minus four fields named in `NOT_READING`, each with its
+reason: the source folder's location, the master index, the Bates pattern and the omissions are all applied
+after a file is read. It is a list of what to leave out, so a new field stops reuse until somebody shows it
+is safe. A file that failed or read badly is never saved. The saved file is rewritten whole by each completed
+run, so text from a file that has left the matter does not stay in it. It holds the full text of the matter,
+pages later left out included, so it belongs to the matter's retention rules like the rest of the folder.
+
+If the fingerprint cannot be established, nothing is saved or reused. The packaged app therefore carries the
+libraries' version records, and the self-test checks that the fingerprint exists. `_resume_identity` gains
+the fingerprint too, so an update installed between a crash and the re-run is no longer resumed across.
+Reuse is reported in the log's `run` section, outside the byte-identical claim, and the deliverables are
+byte-identical with and without it. `CONTRACT_VERSION` stays 2.4.0.
+
+Not covered: a moved or renamed file is read again. `DOCIQ_MIXED_MAX_REGIONS` can change text and is in the
+fingerprint, but it is still missing from `EffectiveLimits` and so from the run identity. That gap predates
+this amendment and is not fixed here.

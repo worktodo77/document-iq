@@ -163,7 +163,7 @@ excludes = _PYSIDE6_UNUSED + [
 # installer whose pictures silently go undescribed on every other machine.
 import os as _os  # noqa: E402
 
-from PyInstaller.utils.hooks import collect_all  # noqa: E402
+from PyInstaller.utils.hooks import collect_all, copy_metadata  # noqa: E402
 
 _vision = Path(_os.environ.get("DOCIQ_VISION_BUNDLE", ""))
 if not _vision.is_dir() or not any(_vision.rglob("model.safetensors")):
@@ -187,6 +187,20 @@ for _pkg in ("pyvips", "_libvips", "einops", "tokenizers", "safetensors"):
     datas += _d
     _vision_binaries += _b
     _vision_hidden += _h
+
+# A-34: saved text is reused only while the reading libraries are unchanged, so
+# the packaged app has to be able to say which versions it carries. Without these
+# records it would re-read every file on every run; --selftest checks for that.
+import sys as _sys  # noqa: E402
+
+_sys.path.insert(0, str(SRC))
+from dociq.ingest.reading import READING_LIBRARIES  # noqa: E402
+
+for _module, _dist in READING_LIBRARIES:
+    try:
+        datas += copy_metadata(_dist)
+    except Exception:
+        print(f"[spec] {_dist} is not installed; recorded as absent")
 
 a = Analysis(
     [str(SPEC_DIR / "dociq_launcher.py")],

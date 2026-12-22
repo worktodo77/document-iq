@@ -37,6 +37,7 @@ from pathlib import Path
 
 from ..contracts import (
     CONTRACT_VERSION,
+    ContractViolation,
     Disposition,
     DocumentRecord,
     EffectiveLimits,
@@ -56,7 +57,9 @@ from ..runstate import COMPLETED, RunTermination, TerminalStatus
 from ..sections.model import SectionSpan
 from ..sections.resolve import section_for_page
 from . import extract as ex
+from . import reuse
 from .dating import detect_dates
+from .reading import reading_fingerprint
 
 _HASH_CHUNK = 1 << 20
 
@@ -657,6 +660,9 @@ def _resume_identity(config: RunConfig) -> str:
     return canonical_json({
         "contract": CONTRACT_VERSION,
         "config": to_jsonable(config, for_identity=True),
+        # A-34: an update installed between the crash and the re-run may read
+        # differently, and the configuration cannot say so.
+        "reading": reading_fingerprint(),
     })
 
 
@@ -704,6 +710,21 @@ def _doc_from_jsonable(d: dict) -> DocumentRecord:
         container_order=d["container_order"],
         detected_dates=tuple(d["detected_dates"]), doc_type=d["doc_type"],
         li_file_no=d["li_file_no"], notes=tuple(d["notes"]), error=d["error"])
+
+
+def _saved_records(raw: list[dict] | None, entry: FileEntry) -> list[DocumentRecord]:
+    """The saved records for ``entry`` if they were read from these bytes, else
+    empty. Converted here, one file at a time, so a record that no longer fits
+    the contract costs one file's reading and not the run."""
+    try:
+        if not raw or raw[0]["sha256"] != entry.sha256:
+            return []
+        docs = [_doc_from_jsonable(d) for d in raw]
+        for d in docs:
+            d.validate()
+    except (ContractViolation, KeyError, ValueError, TypeError):
+        return []
+    return docs
 
 
 def _load_resume(config: RunConfig) -> dict[str, list[DocumentRecord]]:
@@ -1332,6 +1353,11 @@ def run(config: RunConfig, opts: WalkOptions | None = None,
 
     replay = _load_resume(config) if opts.resume else {}
     journal = _ResumeWriter(config, opts.resume, append=bool(replay))
+    # A-34: the last completed run's text, for files the journal does not have.
+    store = output_root / STATE_DIR / reuse.STORE_NAME
+    saved = reuse.load_saved(store, config) if opts.resume else {}
+    kept: dict[str, list[DocumentRecord]] = {}
+    n_reused = n_changed = 0
     errors = _Errors()
     documents: list[DocumentRecord] = []
     todo: list[FileEntry] = []
@@ -1361,13 +1387,20 @@ def run(config: RunConfig, opts: WalkOptions | None = None,
         degraded = _degradations(cached) if cached else []
         if cached and cached[0].sha256 == e.sha256 and not degraded:
             documents.extend(cached)
+            kept[e.rel_path] = cached
+        elif not cached and (earlier := _saved_records(saved.get(e.rel_path), e)):
+            documents.extend(earlier)
+            kept[e.rel_path] = earlier
+            n_reused += 1
         else:
+            if not cached and e.rel_path in saved:
+                n_changed += 1
             if cached and degraded:
                 n_degraded += 1
             elif cached:
                 n_stale += 1
             todo.append(e)
-    n_replayed = (len(tier1) - len(todo))
+    n_replayed = len(tier1) - len(todo) - n_reused
     # Resume state is a fact about this INVOCATION — whether an earlier run
     # crashed here — and never about the corpus. It used to be appended to the
     # hashed warnings, which meant a resumed run and a fresh run over identical
@@ -1389,6 +1422,14 @@ def run(config: RunConfig, opts: WalkOptions | None = None,
             "degraded read in the interrupted run and were re-extracted rather "
             "than replayed, so that a load-dependent failure is not carried "
             "forward as a permanent one.")
+
+    if saved:
+        notes.invocation.append(
+            f"REUSED TEXT: {n_reused} of {len(tier1)} file(s) are unchanged since "
+            "the last completed run and used the text it saved; the reading code, "
+            f"libraries and settings are the same. {n_changed} file(s) had changed "
+            "and were read again.")
+    saved = {}
 
     cancelled = opts.cancelled or (lambda: False)
     t0 = time.monotonic()
@@ -1504,6 +1545,15 @@ def run(config: RunConfig, opts: WalkOptions | None = None,
                         opts.file_timeout_s, notes, journal)
 
     documents.extend(r for rel in sorted(produced) for r in produced[rel])
+    if opts.resume and not was_cancelled:
+        # Before the journal goes: a crash in between leaves both, not neither.
+        kept.update((rel, recs) for rel, recs in produced.items()
+                    if not _degradations(recs))
+        why = reuse.save(store, config, kept)
+        if why:
+            notes.invocation.append(
+                f"The text read by this run was not saved for the next one: {why}. "
+                "The next run will read those files again.")
     journal.close(discard=not was_cancelled, output_root=output_root)
     _clear_scratch(scratch)
 

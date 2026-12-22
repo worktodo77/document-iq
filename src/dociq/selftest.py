@@ -55,6 +55,7 @@ from .contracts import (
 from .ingest import extract as ex
 from .ingest import walker
 from .ingest.pagemodel import normalize
+from .ingest.reading import reading_fingerprint
 from .operator import OperatorStamp
 from .sections.model import ApprovedOmission
 from .sections.templates import PROGRESS_REPORT
@@ -521,6 +522,9 @@ def main(argv: list[str] | None = None) -> int:
                    "and nothing else",
                    f"{len(man.deterministic)} file(s) in the claim, "
                    f"{len(man.adjacent)} adjacent")
+        chk.expect(reading_fingerprint() is not None,
+                   "the reading code and its libraries can be identified, so "
+                   "unchanged files need not be read again next time")
         chk.expect(len(table_map) >= 1,
                    "the worksheet and CSV fixtures are written cell by cell",
                    f"{len(table_map)} document(s) with tables")
