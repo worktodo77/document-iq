@@ -1920,7 +1920,7 @@ four-character minimum and the column names are the build's decisions, not Alex'
 
 **Raised by:** Alex's rulings D-78 of 2026-12-20 (reuse an unchanged file's extraction) and D-93 of
 2026-12-21 (any reading change stops reuse).
-**Status:** RAISED on `build/reuse-1`. Flipped to APPLIED in the commit after the one that lands it.
+**Status:** APPLIED in `21c5b01` on `build/reuse-1`.
 
 A completed run now saves what it read in `<output>/.dociq/extracted.jsonl`. The next run into the same
 output folder uses a file's saved records when all of these hold, and reads the file again otherwise:

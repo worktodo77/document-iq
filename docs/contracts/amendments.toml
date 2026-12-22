@@ -378,7 +378,8 @@ tests = ["tests/test_expected_items.py", "tests/test_gui_states.py"]
 
 # A-34 is "raised" for exactly one commit and flipped in the next.
 [amendment.A-34]
-status = "raised"
+status = "applied"
+adopted_in = "21c5b01"
 title = "every run reads every file again, changed or not"
 raised_by = "Alex's rulings D-78 of 2026-12-20 and D-93 of 2026-12-21"
 wired_in = { "src/dociq/ingest/reading.py" = ["reading_fingerprint", "READING_MODULES", "READING_LIBRARIES"], "src/dociq/ingest/reuse.py" = ["load_saved", "save", "reading_key", "NOT_READING"], "src/dociq/ingest/walker.py" = ["run", "_saved_records", "_resume_identity"] }
